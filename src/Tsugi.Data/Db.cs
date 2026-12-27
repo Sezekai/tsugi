@@ -403,6 +403,10 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
     }
     public int DownloadCount() => Scalar("SELECT COUNT(*) FROM downloads", 0);
 
+    /// <summary>Where Tsugi saved this post (or the same picture from another site), if it did.</summary>
+    public string? DownloadPath(Post p) =>
+        Rows("SELECT path FROM downloads WHERE key=$k OR (length($m)=32 AND md5=$m) LIMIT 1", r => r.GetString(0), ("$k", p.Key), ("$m", p.Md5)).FirstOrDefault();
+
     public List<string> OwnedDirs() => Rows("SELECT path FROM owned_dirs", r => r.GetString(0));
     public void AddOwnedDir(string path) => Exec("INSERT OR IGNORE INTO owned_dirs(path, last_scan) VALUES($p, 0)", ("$p", path));
     public void RemoveOwnedDir(string path)

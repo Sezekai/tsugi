@@ -1,0 +1,118 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Version (from the .csproj)
+        id: ver
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content src/Tsugi.App/Tsugi.App.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if (-not $v) { Write-Host "::error::no <Version> in Tsugi.App.csproj"; exit 1 }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "::notice::Tsugi v$v"
+
+      - name: Build
+        run: dotnet build Tsugi.sln -c Release
+
+      - name: Tests
+        run: dotnet run --project tests/Tsugi.Tests -c Release
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/Tsugi.App -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o publish/Tsugi/App
+          Copy-Item README-WINDOWS.txt "publish/Tsugi/READ ME FIRST.txt"
+          # the update kit (app-standards/updates): the swap script and app-info.json go in App
+          $v = "${{ steps.ver.outputs.version }}"
+          Copy-Item tools\updates\apply-update.ps1 publish/Tsugi/App/
+          $info = [ordered]@{ schema = 1; id = "tsugi"; name = "Tsugi"; version = $v; repo = "Sezekai/tsugi"; exe = "Tsugi.exe";
+            quitArg = "--quit"; windowsAsset = "-windows.zip"; androidAsset = ""; androidPackage = ""; processNames = @() }
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path publish/Tsugi/App) "app-info.json"), ($info | ConvertTo-Json))
+
+      - name: Self-test of the packaged app (opens every screen on test data, saves pictures, closes)
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'tsugi-data'; $shots = Join-Path $env:RUNNER_TEMP 'shots'
+          New-Item -ItemType Directory -Force $data, $shots | Out-Null
+          $env:TSUGI_DATA = $data; $env:TSUGI_ROOT = Join-Path $env:RUNNER_TEMP 'tsugi-root'; $env:TSUGI_SHOTS = $shots
+          $p = Start-Process publish/Tsugi/App/Tsugi.exe -ArgumentList '--selftest' -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host "::error::Tsugi didn't finish its self-test in 4 minutes"; $code = 9 } else { $code = $p.ExitCode }
+          Get-ChildItem (Join-Path $data 'logs') -Filter *.* -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "---- $($_.Name)"; Get-Content $_.FullName }
+          if ($code -ne 0) { Write-Host "::error::the self-test failed (code $code)"; exit 1 }
+          Write-Host "::notice::self-test passed"
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          Compress-Archive -Path publish/Tsugi -DestinationPath "Tsugi-v$v-windows.zip" -Force
+
+      - name: Test updating from inside the app, and --quit
+        shell: pwsh
+        run: ./tools/updates/test-update.ps1 -Package "publish\Tsugi" -Zip "Tsugi-v${{ steps.ver.outputs.version }}-windows.zip" -Version "${{ steps.ver.outputs.version }}" -Exe "Tsugi.exe" -Prefix "TSUGI"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Tsugi-v${{ steps.ver.outputs.version }}-windows.zip
+          retention-days: 2
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-pc
+          path: ${{ runner.temp }}/shots/*.png
+          retention-days: 2
+          if-no-files-found: ignore
+
+  release:
+    needs: [build]
+    if: always() && needs.build.result != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shots-*
+          path: shots
+          merge-multiple: true
+
+      - name: Self-test pictures (a separate pre-release, replaced each build)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls shots/*.png >/dev/null 2>&1 || exit 0
+          gh release delete selftest --yes --cleanup-tag 2>/dev/null || true
+          gh release create selftest shots/*.png --prerelease --target "$GITHUB_SHA" --title "Self-test pictures" --notes "Screens from the self-test of $GITHUB_SHA. Not a download."
+
+      - uses: actions/download-artifact@v4
+        if: github.ref == 'refs/heads/main' && needs.build.result == 'success'
+        with:
+          name: windows
+
+      - name: Release
+        if: github.ref == 'refs/heads/main' && needs.build.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(grep -oP '<Version>\K[0-9.]+' src/Tsugi.App/Tsugi.App.csproj | head -1); tag="v$v"
+          if [ -f "notes/$tag.md" ]; then cp "notes/$tag.md" release-notes.md; else echo "Tsugi $tag" > release-notes.md; fi
+          ls -la *.zip
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" Tsugi-*-windows.zip --clobber
+            gh release edit "$tag" --notes-file release-notes.md
+          else
+            gh release create "$tag" Tsugi-*-windows.zip --target "$GITHUB_SHA" --title "Tsugi $tag" --notes-file release-notes.md --latest
+          fi

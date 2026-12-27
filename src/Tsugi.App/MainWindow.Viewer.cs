@@ -1,0 +1,579 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Tsugi.Core;
+using Tsugi.Data;
+using Tsugi.Data.Boorus;
+
+namespace Tsugi.App;
+
+/// <summary>Copies a playing video's newest frame into a bitmap the viewer can draw.</summary>
+public sealed class FrameSink
+{
+    private byte[]? _buf;
+    private WriteableBitmap? _wb;
+    public WriteableBitmap? Bitmap => _wb;
+    public WriteableBitmap? Update(VideoEngine e)
+    {
+        if (!e.CopyFrame(ref _buf, out int w, out int h) || _buf is null || w <= 0 || h <= 0) return _wb;
+        if (_wb is null || _wb.PixelWidth != w || _wb.PixelHeight != h) _wb = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
+        _wb.WritePixels(new Int32Rect(0, 0, w, h), _buf, w * 4, 0);
+        return _wb;
+    }
+    public void Clear() { _wb = null; }
+}
+
+/// <summary>
+/// The viewer: the picture full size (sample first, then the original), with a right-hand panel holding everything the site's
+/// own page shows: tags by kind, information, each site's copy, the artist's names and links, comments, notes over the picture,
+/// and pools / parent-child sets as a strip under it. Keys: ← → next, ↑ ↓ zoom, D download, Q queue, V favourite, N notes.
+/// </summary>
+public partial class MainWindow
+{
+    private int _vIndex = -1;
+    private int _vCopy;                 // which site's copy the panel shows
+    private ViewerStage? _vStage;
+    private Canvas? _vNotes;
+    private StackPanel? _vPanel;
+    private Border? _vPanelHost;
+    private StackPanel? _vStrip;
+    private Border? _vStripHost;
+    private Grid? _vVideoBar;
+    private TextBlock? _vTime, _vCounter;
+    private Button? _vPlay;
+    private VideoEngine? _vVideo;
+    private readonly FrameSink _vSink = new();
+    private GifFrames? _vGif;
+    private DispatcherTimer? _vTick;
+    private CancellationTokenSource? _vCts;
+    private List<Note> _vNoteList = new();
+    private string? _vFile;
+
+    private bool ViewerOpen => ViewerHost.Visibility == Visibility.Visible;
+
+    private void BuildViewer()
+    {
+        if (_vStage is not null) return;
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition());
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
+        g.RowDefinitions.Add(new RowDefinition());
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        // top: close, position, actions
+        var top = new DockPanel { Margin = new Thickness(10, 4, 10, 0) };
+        var close = Ui.IconBtn("\uE72B", CloseViewer, "Back to the grid (Esc, mouse back)");
+        DockPanel.SetDock(close, Dock.Left); top.Children.Add(close);
+        _vCounter = new TextBlock { Foreground = Ui.R("Sec"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        DockPanel.SetDock(_vCounter, Dock.Left); top.Children.Add(_vCounter);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        void Act(string glyph, string label, Action a, string tip, bool primary = false)
+        {
+            var sp = new StackPanel { Orientation = Orientation.Horizontal };
+            sp.Children.Add(new TextBlock { Text = glyph, FontFamily = Ui.Icons, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 0) });
+            sp.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+            var b = new Button { Content = sp, ToolTip = tip, Margin = new Thickness(6, 0, 0, 0) };
+            if (primary) b.Style = Ui.S("Primary");
+            b.Click += (_, _) => a();
+            actions.Children.Add(b);
+        }
+        Act("\uE896", "Download", () => { if (VEntry is { } e) _ = SaveAs(e.Best); }, "Save the original with the Save As dialog (D)", true);
+        Act("\uE710", "Add to queue", () => { if (VEntry is { } e) AddToQueue(new() { e.Best }); }, "Add to a download queue (Q)");
+        Act("\uEB51", "Favourite", () => { if (VEntry is { } e) _ = Favourite(new() { e }); }, "Favourite on your accounts (V)");
+        Act("\uE774", "Open on site", () => { if (CurPost is { } p) OpenPath(p.PageUrl); }, "Open this post on the site");
+        Act("\uE8A9", "Panel", ToggleViewerPanel, "Show or hide the side panel (H)");
+        top.Children.Add(actions);
+        Grid.SetColumnSpan(top, 2);
+        g.Children.Add(top);
+
+        _vStage = new ViewerStage();
+        _vStage.DoubleClicked += () => { if (_vStage.Fitted) _vStage.Actual(); else _vStage.Fit(); };
+        _vStage.ZoomChanged += DrawNotes;
+        _vNotes = new Canvas { ClipToBounds = true, IsHitTestVisible = true };
+        var stageHost = new Grid { Background = Ui.R("Stage") };
+        stageHost.Children.Add(_vStage);
+        stageHost.Children.Add(_vNotes);
+        stageHost.SizeChanged += (_, _) => DrawNotes();
+        Grid.SetRow(stageHost, 1);
+        g.Children.Add(stageHost);
+
+        // video controls
+        _vVideoBar = new Grid { Visibility = Visibility.Collapsed, Margin = new Thickness(12, 4, 12, 4) };
+        var vrow = new DockPanel();
+        _vPlay = Ui.IconBtn("\uE769", () => _vVideo?.TogglePause(), "Play or pause (Space)");
+        DockPanel.SetDock(_vPlay, Dock.Left); vrow.Children.Add(_vPlay);
+        var vol = new Slider { Width = 110, Minimum = 0, Maximum = 100, Value = _settings.Volume, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Volume (↑ ↓ while a video shows)" };
+        vol.ValueChanged += (_, e) => { _settings.Volume = (int)e.NewValue; if (_vVideo is not null) _vVideo.Volume = _settings.Volume; _settings.Save(); };
+        DockPanel.SetDock(vol, Dock.Right); vrow.Children.Add(vol);
+        var mute = new CheckBox { Content = "Mute", IsChecked = _settings.ViewerMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0) };
+        mute.Click += (_, _) => { _settings.ViewerMuted = mute.IsChecked == true; if (_vVideo is not null) _vVideo.Muted = _settings.ViewerMuted; _settings.Save(); };
+        DockPanel.SetDock(mute, Dock.Right); vrow.Children.Add(mute);
+        _vTime = new TextBlock { Foreground = Ui.R("Sec"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0), Typography = { NumeralAlignment = FontNumeralAlignment.Tabular } };
+        DockPanel.SetDock(_vTime, Dock.Right); vrow.Children.Add(_vTime);
+        var seek = new Slider { Minimum = 0, Maximum = 1, VerticalAlignment = VerticalAlignment.Center, IsMoveToPointEnabled = true };
+        seek.PreviewMouseUp += (_, _) => { if (_vVideo is { LengthSec: > 0 } v) v.Seek(seek.Value * v.LengthSec); };
+        seek.Tag = "seek";
+        vrow.Children.Add(seek);
+        _vVideoBar.Children.Add(vrow);
+        _vVideoBar.Tag = seek;
+        Grid.SetRow(_vVideoBar, 2);
+        g.Children.Add(_vVideoBar);
+
+        // pools and parent/child sets
+        _vStrip = new StackPanel();
+        _vStripHost = new Border { Child = new ScrollViewer { Content = _vStrip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled }, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(10, 6, 10, 6), Visibility = Visibility.Collapsed, MaxHeight = 150 };
+        Grid.SetRow(_vStripHost, 3);
+        g.Children.Add(_vStripHost);
+
+        // the side panel
+        _vPanel = new StackPanel { Margin = new Thickness(14, 10, 14, 16) };
+        _vPanelHost = new Border { Width = 340, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(1, 0, 0, 0), Child = new ScrollViewer { Content = _vPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } };
+        Grid.SetColumn(_vPanelHost, 1); Grid.SetRow(_vPanelHost, 1); Grid.SetRowSpan(_vPanelHost, 3);
+        g.Children.Add(_vPanelHost);
+
+        ViewerHost.Children.Add(g);
+        _vGif = new GifFrames(() => Dispatcher.BeginInvoke(() => { })) { Limit = 1, CapSec = 0, MaxFrames = 2000, BudgetPerGif = 400L << 20 };
+        _vTick = new DispatcherTimer(TimeSpan.FromMilliseconds(15), DispatcherPriority.Render, (_, _) => ViewerTick(), Dispatcher);
+        ThreadPool.QueueUserWorkItem(_ => { VideoEngine.Warm(); AudioDevice.Start(); });
+    }
+
+    private Entry? VEntry => _vIndex >= 0 && _vIndex < View.Items.Count ? View.Items[_vIndex] : null;
+    private Post? CurPost => VEntry is { } e ? e.Copies[Math.Clamp(_vCopy, 0, e.Copies.Count - 1)] : null;
+
+    private void OpenViewer(int i)
+    {
+        if (i < 0 || i >= View.Items.Count) return;
+        HideHover();
+        BuildViewer();
+        ViewerHost.Visibility = Visibility.Visible;
+        _vPanelHost!.Visibility = _settings.ViewerPanel ? Visibility.Visible : Visibility.Collapsed;
+        ShowInViewer(i);
+        _vTick!.Start();
+    }
+
+    private void CloseViewer()
+    {
+        if (!ViewerOpen) return;
+        _vCts?.Cancel();
+        _vVideo?.Stop();
+        _vGif?.Clear();
+        _vTick?.Stop();
+        ViewerHost.Visibility = Visibility.Collapsed;
+        if (_vIndex >= 0) { View.SelectedIndex = _vIndex; View.Reveal(_vIndex); }
+        View.Focus();
+    }
+
+    private void ToggleViewerPanel()
+    {
+        _settings.ViewerPanel = !_settings.ViewerPanel; _settings.Save();
+        if (_vPanelHost is not null) _vPanelHost.Visibility = _settings.ViewerPanel ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowInViewer(int i, int copy = 0)
+    {
+        if (i < 0 || i >= View.Items.Count) return;
+        _vCts?.Cancel();
+        _vCts = new CancellationTokenSource();
+        var ct = _vCts.Token;
+        _vIndex = i; _vCopy = copy;
+        var e = View.Items[i];
+        var p = CurPost!;
+        _marks.MarkSeen(new[] { e });
+        _vVideo?.Stop(); _vSink.Clear(); _vGif?.Clear(); _vFile = null;
+        _vNoteList = new(); DrawNotes();
+        _vCounter!.Text = $"{i + 1:N0} of {View.Items.Count:N0}" + (_current?.Feed is { AllDone: false } ? "+" : "");
+        // the thumbnail at once, then the sample, then the original
+        _vStage!.Show(_thumbs.Get(p), p.Width, p.Height, resetView: true);
+        _vVideoBar!.Visibility = p.Kind == MediaKind.Video ? Visibility.Visible : Visibility.Collapsed;
+        BuildViewerPanel(e, p, null, null, null, null, null);
+        _vStripHost!.Visibility = Visibility.Collapsed;
+        _ = LoadViewerAsync(e, p, ct);
+        // keep loading ahead in live searches
+        if (i > View.Items.Count - 20) _ = LoadMoreAsync();
+    }
+
+    private string ViewerCacheDir => Path.Combine(_settings.CacheDir, "viewer");
+
+    private async Task LoadViewerAsync(Entry e, Post p, CancellationToken ct)
+    {
+        try
+        {
+            if (p.FileUrl.Length == 0 || (p.Site == Site.Zerochan && p.FileSize == 0)) { p = await _sites[p.Site].DetailsAsync(p, ct); }
+            if (p.Site == Site.Gelbooru && p.Artists.Length == 0) { try { await _sites[p.Site].DetailsAsync(p, ct); } catch { } }
+            if (ct.IsCancellationRequested) return;
+            BuildViewerPanel(e, p, null, null, null, null, null);
+
+            // a file you already have or downloaded shows straight from disk
+            string? local = _marks.Owned(p) ?? _marks.Downloaded(p);
+            if (p.Kind == MediaKind.Image)
+            {
+                if (local is null && p.SampleUrl.Length > 0 && p.SampleUrl != p.FileUrl)
+                {
+                    string sample = await FetchToCache(p, p.SampleUrl, "s", ct);
+                    if (ct.IsCancellationRequested) return;
+                    var sb = await Task.Run(() => Thumbs.Decode(sample, 0), ct);
+                    if (sb is not null && !ct.IsCancellationRequested) _vStage!.Show(sb, p.Width, p.Height, resetView: false);
+                }
+                if (_settings.LoadOriginals || local is not null)
+                {
+                    string file = local ?? await FetchToCache(p, p.DownloadUrl, "o", ct);
+                    if (ct.IsCancellationRequested) return;
+                    var ob = await Task.Run(() => Thumbs.Decode(file, 0), ct);
+                    if (ob is not null && !ct.IsCancellationRequested) { _vStage!.Show(ob, p.Width > 0 ? p.Width : ob.PixelWidth, p.Height > 0 ? p.Height : ob.PixelHeight, resetView: false); _vFile = file; }
+                }
+            }
+            else if (p.Kind == MediaKind.Gif)
+            {
+                string file = local ?? await FetchToCache(p, p.DownloadUrl, "o", ct);
+                if (ct.IsCancellationRequested) return;
+                _vFile = file;
+                _vGif!.SetWanted(new() { (GifId(p), file, Math.Max(1, p.Width), Math.Max(1, p.Height)) });
+            }
+            else
+            {
+                string file = local ?? await FetchToCache(p, p.DownloadUrl, "o", ct);
+                if (ct.IsCancellationRequested) return;
+                _vFile = file;
+                _vVideo ??= MakeVideo();
+                _vVideo.Volume = _settings.Volume;
+                _vVideo.Play(GifId(p), file, 0, _settings.ViewerMuted, 3840, 2160, false, srcPixels: (long)p.Width * p.Height);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { if (!ct.IsCancellationRequested) Toast("The full picture didn't load: " + ex.Message, true); }
+
+        // the panel's extras: comments, notes, pools, family, artist
+        try
+        {
+            var client = _sites[p.Site];
+            var notesT = p.HasNotes || p.Site != Site.Gelbooru ? client.NotesAsync(p.Id, ct) : Task.FromResult(new List<Note>());
+            var commentsT = client.CommentsAsync(p.Id, ct);
+            var poolsT = client.PoolsAsync(p.Id, ct);
+            var familyT = p.ParentId.HasValue || p.HasChildren ? client.FamilyAsync(p, ct) : Task.FromResult(new List<Post>());
+            var artistT = p.Artists.Length > 0 && _sites[Site.Danbooru] is DanbooruClient dc
+                ? (p.Site == Site.Danbooru ? dc.ArtistAsync(p.Artists[0], ct) : ArtistElsewhere(dc, p.Artists[0], ct))
+                : Task.FromResult<ArtistInfo?>(null);
+            List<Note>? notes = null; List<Comment>? comments = null; List<PoolInfo>? pools = null; List<Post>? family = null; ArtistInfo? artist = null;
+            try { notes = await notesT; } catch { }
+            try { comments = await commentsT; } catch { }
+            try { pools = await poolsT; } catch { }
+            try { family = await familyT; } catch { }
+            try { artist = await artistT; } catch { }
+            if (ct.IsCancellationRequested) return;
+            _vNoteList = notes ?? new();
+            DrawNotes();
+            BuildViewerPanel(e, p, comments, notes, pools, family, artist);
+            BuildStrip(p, pools ?? new(), family ?? new(), ct);
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private static async Task<ArtistInfo?> ArtistElsewhere(DanbooruClient dc, string tag, CancellationToken ct)
+    {
+        var a = await dc.ArtistAsync(tag, ct);
+        if (a is not null) return a;
+        var name = await dc.ArtistByAnyNameAsync(TagMatcher.Bare(tag), ct);
+        return name is null ? null : await dc.ArtistAsync(name, ct);
+    }
+
+    private static long GifId(Post p) => ((long)p.Site << 48) ^ p.Id;
+
+    private VideoEngine MakeVideo()
+    {
+        var v = new VideoEngine { Loop = true };
+        v.FailedToPlay += _ => Dispatcher.BeginInvoke(() => Toast($"This video can't be played: {v.Error}.", true));
+        return v;
+    }
+
+    /// <summary>Downloads a file for the viewer into Cache\viewer (kept for a while, so going back is quick).</summary>
+    private async Task<string> FetchToCache(Post p, string url, string kind, CancellationToken ct)
+    {
+        string ext = Post.ExtOf(url, p.DownloadExt.Length > 0 ? p.DownloadExt : "jpg");
+        string path = Path.Combine(ViewerCacheDir, $"{(int)p.Site}-{p.Id}-{kind}.{ext}");
+        if (File.Exists(path)) return path;
+        Directory.CreateDirectory(ViewerCacheDir);
+        var tmp = new Post
+        {
+            Site = p.Site, Id = p.Id, FileUrl = url, Ext = ext, Md5 = kind == "o" && url == p.FileUrl ? p.Md5 : "", FileSize = kind == "o" && url == p.FileUrl ? p.FileSize : 0,
+        };
+        await _downloader.DownloadFileAsync(tmp, path, null, ct);
+        TrimViewerCache();
+        return path;
+    }
+
+    private void TrimViewerCache()
+    {
+        try
+        {
+            var files = new DirectoryInfo(ViewerCacheDir).GetFiles().OrderByDescending(f => f.LastAccessTimeUtc).ToList();
+            long total = 0;
+            foreach (var f in files) { total += f.Length; if (total > 1L << 30) { try { f.Delete(); } catch { } } }
+        }
+        catch { }
+    }
+
+    private void ViewerTick()
+    {
+        if (!ViewerOpen) return;
+        var p = CurPost;
+        if (p is null) return;
+        if (p.Kind == MediaKind.Video && _vVideo is not null)
+        {
+            var wb = _vSink.Update(_vVideo);
+            if (wb is not null) _vStage!.Frame(wb);
+            if (_vTime is not null) _vTime.Text = $"{Human.Clock(_vVideo.PositionSec)} / {Human.Clock(_vVideo.LengthSec > 0 ? _vVideo.LengthSec : p.Duration)}";
+            if (_vPlay is not null) _vPlay.Content = _vVideo.Playing ? "\uE769" : "\uE768";
+            if (_vVideoBar?.Tag is Slider seek && !seek.IsMouseCaptureWithin && _vVideo.LengthSec > 0) seek.Value = _vVideo.PositionSec / _vVideo.LengthSec;
+        }
+        else if (p.Kind == MediaKind.Gif && _vGif is not null && _vGif.Frame(GifId(p)) is { } frame) _vStage!.Frame(frame);
+    }
+
+    // ---- notes over the picture ----
+
+    private void DrawNotes()
+    {
+        if (_vNotes is null || _vStage is null) return;
+        _vNotes.Children.Clear();
+        var p = CurPost;
+        if (p is null || !_settings.ViewerNotes || _vNoteList.Count == 0 || p.Width <= 0) return;
+        double scale = _vStage.Scale;
+        double w = p.Width * scale, h = p.Height * scale;
+        double ox = (_vStage.ActualWidth - w) / 2 + _vStage.PanOffset.X, oy = (_vStage.ActualHeight - h) / 2 + _vStage.PanOffset.Y;
+        foreach (var n in _vNoteList)
+        {
+            var box = new Border { Width = Math.Max(8, n.Width * scale), Height = Math.Max(8, n.Height * scale), Background = new SolidColorBrush(Color.FromArgb(0x30, 0xff, 0xff, 0xc0)), BorderBrush = new SolidColorBrush(Color.FromArgb(0xAA, 0, 0, 0)), BorderThickness = new Thickness(1) };
+            var tip = new ToolTip { Content = new TextBlock { Text = StripHtml(n.Body), TextWrapping = TextWrapping.Wrap, MaxWidth = 320 } };
+            box.ToolTip = tip;
+            ToolTipService.SetInitialShowDelay(box, 50);
+            Canvas.SetLeft(box, ox + n.X * scale); Canvas.SetTop(box, oy + n.Y * scale);
+            _vNotes.Children.Add(box);
+        }
+    }
+
+    private static string StripHtml(string s) => System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(s.Replace("<br>", "\n").Replace("<br/>", "\n").Replace("<br />", "\n"), "<[^>]+>", ""));
+
+    // ---- the side panel ----
+
+    private void BuildViewerPanel(Entry e, Post p, List<Comment>? comments, List<Note>? notes, List<PoolInfo>? pools, List<Post>? family, ArtistInfo? artist)
+    {
+        var s = _vPanel!;
+        s.Children.Clear();
+        // each site's copy
+        if (e.Copies.Count > 1)
+        {
+            s.Children.Add(Ui.Head("On these sites"));
+            var row = new WrapPanel();
+            for (int k = 0; k < e.Copies.Count; k++)
+            {
+                var c = e.Copies[k]; int kk = k;
+                var b = new Button { Content = $"{Sites.Name(c.Site)} {c.Id}", Margin = new Thickness(0, 0, 6, 6), ToolTip = "Show this site's copy and its info" };
+                if (c == p) b.Style = Ui.S("Primary");
+                b.Click += (_, _) => ShowInViewer(_vIndex, kk);
+                row.Children.Add(b);
+            }
+            s.Children.Add(row);
+        }
+        // tags
+        void TagGroup(string title, IEnumerable<string> tags, TagKind kind)
+        {
+            var l = tags.Distinct().ToList();
+            if (l.Count == 0) return;
+            s.Children.Add(Ui.Head(title));
+            foreach (var t in l)
+            {
+                var tb = new TextBlock { Text = t.Replace('_', ' '), Foreground = KindBrush(kind), Cursor = Cursors.Hand, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 1), ToolTip = "Click: search it · Ctrl+click: add it to this search · right-click: more" };
+                string tag = t;
+                tb.MouseLeftButtonUp += (_, ev) =>
+                {
+                    if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { SearchBox.Text = (SearchBox.Text.Trim() + " " + TagText.ToSnake(tag)).Trim(); CloseViewer(); RunSearch(SearchBox.Text); }
+                    else { CloseViewer(); SearchBox.Text = TagText.ToSnake(tag); RunSearch(SearchBox.Text); }
+                };
+                tb.MouseRightButtonUp += (_, ev) =>
+                {
+                    var m = new ContextMenu();
+                    var a = new MenuItem { Header = "Search it" }; a.Click += (_, _) => { CloseViewer(); SearchBox.Text = TagText.ToSnake(tag); RunSearch(SearchBox.Text); };
+                    var b = new MenuItem { Header = "Add to this search" }; b.Click += (_, _) => { SearchBox.Text = (SearchBox.Text.Trim() + " " + TagText.ToSnake(tag)).Trim(); CloseViewer(); RunSearch(SearchBox.Text); };
+                    var c = new MenuItem { Header = "Exclude from this view" }; c.Click += (_, _) => { if (_current is { } v) { v.Filters.MustNotHaveTags.Add(tag); UpdateChips(); ApplyView(true); } };
+                    var d = new MenuItem { Header = "Save as a tag…" }; d.Click += (_, _) => { CloseViewer(); SearchBox.Text = TagText.ToSnake(tag); RunSearch(SearchBox.Text); OnSaveTag(this, new RoutedEventArgs()); };
+                    var cp = new MenuItem { Header = "Copy" }; cp.Click += (_, _) => { try { Clipboard.SetText(tag); } catch { } };
+                    m.Items.Add(a); m.Items.Add(b); m.Items.Add(c); m.Items.Add(d); m.Items.Add(cp);
+                    m.IsOpen = true; ev.Handled = true;
+                };
+                s.Children.Add(tb);
+            }
+        }
+        TagGroup("Artist", p.Artists, TagKind.Artist);
+        TagGroup("Copyright", p.Copyrights, TagKind.Copyright);
+        TagGroup("Character", p.Characters, TagKind.Character);
+        var grouped = p.Artists.Concat(p.Copyrights).Concat(p.Characters).Concat(p.Meta).ToHashSet();
+        TagGroup("General", p.Tags.Where(t => !grouped.Contains(t)), TagKind.General);
+        TagGroup("Meta", p.Meta, TagKind.Meta);
+
+        // artist
+        if (artist is not null)
+        {
+            s.Children.Add(Ui.Head("Artist info (from Danbooru)"));
+            s.Children.Add(new TextBlock { Text = artist.Name.Replace('_', ' ') + (artist.Group is { } g ? $"  ·  {g}" : ""), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            if (artist.OtherNames.Length > 0) s.Children.Add(new TextBlock { Text = "Also known as: " + string.Join(", ", artist.OtherNames), Foreground = Ui.R("Sec"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4) });
+            foreach (var u in artist.Urls.Take(14)) s.Children.Add(Link(u, u));
+        }
+
+        // information
+        s.Children.Add(Ui.Head("Information"));
+        void Info(string k, string? v) { if (string.IsNullOrWhiteSpace(v)) return; var r = new DockPanel(); r.Children.Add(new TextBlock { Text = k, Width = 92, Foreground = Ui.R("Sec") }); r.Children.Add(new TextBlock { Text = v, TextWrapping = TextWrapping.Wrap }); s.Children.Add(r); }
+        Info("Site", $"{Sites.Name(p.Site)} #{p.Id}");
+        Info("Posted", (p.DateIsEstimate ? "about " : "") + Human.Date(p.CreatedUtc.ToLocalTime()));
+        Info("Size", p.Width > 0 ? $"{p.Width} × {p.Height} ({p.Megapixels:0.#} MP)" : null);
+        Info("File", (p.FileSize > 0 ? Human.Size(p.FileSize) + " · " : "") + p.DownloadExt.ToUpperInvariant() + (p.Ext == "zip" ? " (converted from the ugoira zip)" : ""));
+        Info("Rating", p.Rating != Rating.Unknown ? Sites.RatingName(p.Rating) : "Unrated");
+        Info("Score", p.Score?.ToString("N0"));
+        Info("Favourites", p.FavCount?.ToString("N0"));
+        Info("Uploader", p.Uploader);
+        Info("Duration", p.Duration > 0 ? Human.Clock(p.Duration) : null);
+        Info("Saves as", FileNames.WebName(p));
+        if (p.HasSource) { var r = new DockPanel(); r.Children.Add(new TextBlock { Text = "Source", Width = 92, Foreground = Ui.R("Sec") }); r.Children.Add(Link(p.Source, p.Source)); s.Children.Add(r); }
+        if (p.ParentId is long par) Info("Parent", $"#{par}");
+        if (_marks.Owned(p) is { } own) Info("You have it", own);
+        else if (_marks.Downloaded(p) is { } dl) Info("Downloaded", dl);
+        if (e.FromSearches.Count > 0) Info("From", string.Join(", ", e.FromSearches.Select(NameOfSearch)));
+
+        // notes and comments
+        if (notes is { Count: > 0 })
+        {
+            s.Children.Add(Ui.Head($"Notes ({notes.Count})"));
+            s.Children.Add(Ui.Check("Show notes over the picture (N)", _settings.ViewerNotes, on => { _settings.ViewerNotes = on; _settings.Save(); DrawNotes(); }));
+            foreach (var n in notes.Take(30)) s.Children.Add(new TextBlock { Text = "• " + StripHtml(n.Body), TextWrapping = TextWrapping.Wrap, Foreground = Ui.R("Sec"), Margin = new Thickness(0, 2, 0, 2) });
+        }
+        if (comments is not null)
+        {
+            s.Children.Add(Ui.Head(comments.Count == 0 ? "Comments: none" : $"Comments ({comments.Count})"));
+            foreach (var c in comments)
+            {
+                s.Children.Add(new TextBlock { Text = $"{c.Author} · {c.CreatedUtc.ToLocalTime():d MMM yyyy}" + (c.Score is int sc ? $" · {sc:+0;-0;0}" : ""), Foreground = Ui.R("Faint"), FontSize = Ui.Caption, Margin = new Thickness(0, 6, 0, 0) });
+                s.Children.Add(new TextBlock { Text = StripDText(c.Body), TextWrapping = TextWrapping.Wrap });
+            }
+        }
+        else s.Children.Add(Ui.Note("Loading comments, notes and pools…"));
+
+        // keys
+        s.Children.Add(Ui.Head("Keys"));
+        s.Children.Add(Ui.Note("← → previous / next · ↑ ↓ zoom · 0 fit · 1 actual size · D download · Q queue · V favourite · N notes · H panel · Esc back"));
+    }
+
+    private static string StripDText(string s) => System.Text.RegularExpressions.Regex.Replace(s, @"\[/?(quote|b|i|u|s|spoilers?|tn|expand[^\]]*)\]", "").Trim();
+
+    private UIElement Link(string text, string url)
+    {
+        var tb = new TextBlock { Text = text, Foreground = Ui.R("Accent"), Cursor = Cursors.Hand, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = url };
+        tb.MouseLeftButtonUp += (_, _) => OpenPath(url);
+        return tb;
+    }
+
+    // ---- pools and parent/child sets ----
+
+    private void BuildStrip(Post p, List<PoolInfo> pools, List<Post> family, CancellationToken ct)
+    {
+        _vStrip!.Children.Clear();
+        if (pools.Count == 0 && family.Count == 0) { _vStripHost!.Visibility = Visibility.Collapsed; return; }
+        _vStripHost!.Visibility = Visibility.Visible;
+        void Row(string title, List<Post> posts)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
+            row.Children.Add(new TextBlock { Text = title, Width = 160, Foreground = Ui.R("Sec"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
+            foreach (var x in posts)
+            {
+                var img = new Image { Height = 96, Margin = new Thickness(0, 0, 6, 0), Stretch = Stretch.Uniform, Cursor = Cursors.Hand, ToolTip = $"{Sites.Name(x.Site)} #{x.Id}" + (x.Id == p.Id ? " (this one)" : "") };
+                if (x.Id == p.Id) img.Opacity = 0.55;
+                var px = x;
+                _ = Task.Run(async () =>
+                {
+                    var f = await _previews.GetAsync(px, ct);
+                    var bmp = f is null ? null : Thumbs.Decode(f, 200);
+                    if (bmp is not null) Dispatcher.BeginInvoke(() => img.Source = bmp);
+                });
+                img.MouseLeftButtonUp += (_, _) => OpenLooseInViewer(px, posts);
+                row.Children.Add(img);
+            }
+            _vStrip.Children.Add(row);
+        }
+        if (family.Count > 0)
+        {
+            var all = family.Append(p).OrderBy(x => x.ParentId.HasValue ? 1 : 0).ThenBy(x => x.Id).ToList();
+            Row("Parent and children", all);
+        }
+        foreach (var pool in pools)
+        {
+            ct.ThrowIfCancellationRequested();
+            _ = Task.Run(async () =>
+            {
+                // the pool's posts, in pool order (only the first 40 here)
+                var ids = pool.PostIds.Take(40).ToList();
+                var posts = new List<Post>();
+                try
+                {
+                    var page = await _sites[pool.Site].SearchAsync(pool.Site == Site.Danbooru ? $"pool:{pool.Id}" : $"pool:{pool.Id}", null, ct);
+                    var byId = page.Posts.ToDictionary(x => x.Id);
+                    posts = ids.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
+                    if (posts.Count == 0) posts = page.Posts.Take(40).ToList();
+                }
+                catch { }
+                if (posts.Count > 0) Dispatcher.BeginInvoke(() => { if (!ct.IsCancellationRequested) Row($"Pool: {pool.Name} ({pool.PostIds.Length})", posts); });
+            }, ct);
+        }
+    }
+
+    /// <summary>Opens a post that isn't in the grid (from a pool or a parent/child set), with ← → moving within that set.</summary>
+    private void OpenLooseInViewer(Post p, List<Post> set)
+    {
+        var entries = Blend.Merge(set);
+        int idx = entries.FindIndex(x => x.Copies.Any(c => c.Key == p.Key));
+        // the set becomes the view for now (Back returns to where you were)
+        _current?.Cts.Cancel();
+        var v = new ViewState { Title = "Set", Sort = new() { new SortLevel(SortKey.Posted, false) } };
+        _current = v;
+        _allEntries = entries;
+        View.SetItems(entries, false);
+        ShowInViewer(Math.Max(0, idx));
+        Toast("Showing that set. Choose a saved tag or search again to go back.");
+    }
+
+    // ---- keys in the viewer ----
+
+    private bool ViewerKey(Key key, ModifierKeys mods)
+    {
+        if (!ViewerOpen) return false;
+        var p = CurPost;
+        bool video = p?.Kind == MediaKind.Video && _vVideo is not null;
+        switch (key)
+        {
+            case Key.Escape: case Key.Back: CloseViewer(); return true;
+            case Key.Right: case Key.PageDown:
+                if (video && mods.HasFlag(ModifierKeys.Shift)) { _vVideo!.Seek(Math.Min(_vVideo.LengthSec, _vVideo.PositionSec + 5)); return true; }
+                if (_vIndex < View.Items.Count - 1) ShowInViewer(_vIndex + 1); return true;
+            case Key.Left: case Key.PageUp:
+                if (video && mods.HasFlag(ModifierKeys.Shift)) { _vVideo!.Seek(Math.Max(0, _vVideo.PositionSec - 5)); return true; }
+                if (_vIndex > 0) ShowInViewer(_vIndex - 1); return true;
+            case Key.Home: ShowInViewer(0); return true;
+            case Key.End: ShowInViewer(View.Items.Count - 1); return true;
+            case Key.Up: if (video) { _vVideo!.Volume = Math.Min(100, _vVideo.Volume + 5); _settings.Volume = _vVideo.Volume; } else _vStage!.ZoomBy(1.15); return true;
+            case Key.Down: if (video) { _vVideo!.Volume = Math.Max(0, _vVideo.Volume - 5); _settings.Volume = _vVideo.Volume; } else _vStage!.ZoomBy(1 / 1.15); return true;
+            case Key.OemPlus: case Key.Add: _vStage!.ZoomBy(1.15); return true;
+            case Key.OemMinus: case Key.Subtract: _vStage!.ZoomBy(1 / 1.15); return true;
+            case Key.D0: case Key.NumPad0: _vStage!.Fit(); return true;
+            case Key.D1: case Key.NumPad1: _vStage!.Actual(); return true;
+            case Key.Space: if (video) _vVideo!.TogglePause(); return true;
+            case Key.D: if (VEntry is { } e1) _ = SaveAs(e1.Best); return true;
+            case Key.Q: if (VEntry is { } e2) AddToQueue(new() { e2.Best }); return true;
+            case Key.V: if (VEntry is { } e3) _ = Favourite(new() { e3 }); return true;
+            case Key.N: _settings.ViewerNotes = !_settings.ViewerNotes; _settings.Save(); DrawNotes(); return true;
+            case Key.H: ToggleViewerPanel(); return true;
+        }
+        return false;
+    }
+}

@@ -36,6 +36,10 @@ public sealed class Indexer
 
     public event Action<IndexJob>? Finished;
     public event Action? Changed;
+    /// <summary>Posts found by a saved tag's first index: they were there before you saved it, so they don't count as new.</summary>
+    public event Action<IReadOnlyList<Post>>? FirstFound;
+    /// <summary>Whether a site can be searched now (Gelbooru needs its key, Zerochan your user name). Others are skipped quietly.</summary>
+    public Func<Site, bool>? SiteUsable { get; set; }
 
     public Indexer(Db db, SiteClients sites) { _db = db; _sites = sites; }
 
@@ -102,6 +106,7 @@ public sealed class Indexer
         var work = new List<(Site site, string query)>();
         foreach (var s in search.ActiveSites) foreach (var q in search.SiteQueries(s)) work.Add((s, q));
         _db.PruneStates(searchId, work);
+        work = work.Where(w => SiteUsable?.Invoke(w.site) != false).ToList();
         var states = _db.States(searchId).ToDictionary(x => (x.Site, x.Query));
 
         // how much there is (sites that can say), so the bar has a total
@@ -169,7 +174,9 @@ public sealed class Indexer
             if (page.Total is int t) total = t;
             if (page.Posts.Count > 0)
             {
-                job.Added += _db.AddToSearch(search.Id, page.Posts);
+                int added = _db.AddToSearch(search.Id, page.Posts);
+                job.Added += added;
+                if (st is null || (!st.Complete && !full)) FirstFound?.Invoke(page.Posts);
                 newest = Math.Max(newest, page.Posts.Max(p => p.Id));
             }
             job.Progress.Step(page.Posts.Count + page.Hidden);

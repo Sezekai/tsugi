@@ -75,3 +75,17 @@ public static class UniformGrid
         return new MasonryResult(n, columns, cell, gap, total, x, y, w, h, start, lists.Select(l => l.ToArray()).ToArray());
     }
 }
+
+/// <summary>The List view: one full-width row per item, <paramref name="top"/> down from the top (under the column headers).</summary>
+public static class ListRows
+{
+    public static MasonryResult Compute(int n, float width, float rowH, float top, float gap)
+    {
+        var x = new float[n]; var y = new float[n]; var w = new float[n]; var h = new float[n];
+        var start = new ushort[n];
+        var col = new int[n];
+        for (int i = 0; i < n; i++) { y[i] = top + i * (rowH + gap); w[i] = width; h[i] = rowH; col[i] = i; }
+        float total = n == 0 ? top : top + n * (rowH + gap) - gap;
+        return new MasonryResult(n, 1, width, gap, total, x, y, w, h, start, new[] { col });
+    }
+}
