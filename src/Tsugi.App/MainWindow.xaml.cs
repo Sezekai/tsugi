@@ -189,6 +189,8 @@ public partial class MainWindow : Window
         SideDivider.Background = g;
         CollectionsLabel.Text = Ui.Spaced("Collections"); SavedLabel.Text = Ui.Spaced("Saved tags");
         foreach (var (_, (_, badge)) in _railItems) if (badge is not null) badge.Foreground = Ui.R("Accent");
+        // rows built in code hold the old brushes: build them again
+        if (IsLoaded) { BuildSide(); BuildSiteStrip(); }
     }
 
     private void OnKeysButton(object s, RoutedEventArgs e) => ToggleKeys();

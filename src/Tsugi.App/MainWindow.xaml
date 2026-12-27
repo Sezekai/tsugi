@@ -37,9 +37,9 @@
             <DockPanel x:Name="SearchBar" Grid.Column="2" VerticalAlignment="Center" MaxWidth="760" HorizontalAlignment="Stretch" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                 <Button x:Name="SearchBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Search" Click="OnSearchClick" Margin="10,0,0,0" Height="36" MinWidth="92"/>
                 <Grid>
-                    <TextBox x:Name="SearchBox" Height="36" Padding="38,0,14,0" KeyDown="OnSearchKey" TextChanged="OnSearchTyped" ToolTip="Tags to search on every site (/ to jump here)"/>
+                    <TextBox x:Name="SearchBox" Height="36" Padding="36,0,14,0" KeyDown="OnSearchKey" TextChanged="OnSearchTyped" ToolTip="Tags to search on every site (/ to jump here)"/>
                     <TextBlock Text="&#xE721;" FontFamily="{DynamicResource IconFont}" FontSize="13" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="15,1,0,0" IsHitTestVisible="False"/>
-                    <TextBlock x:Name="SearchHint" Text="Search every site: an artist, a character, tags…" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="39,0,0,0" IsHitTestVisible="False"/>
+                    <TextBlock x:Name="SearchHint" Text="Search every site: an artist, a character, tags…" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="39,0,42,0" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
                     <Border Style="{StaticResource Keycap}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" IsHitTestVisible="False" Visibility="{Binding Visibility, ElementName=SearchHint}">
                         <TextBlock Text="/" FontSize="11" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
                     </Border>
