@@ -19,35 +19,41 @@ public static class FileNames
         string ext = p.DownloadExt.Length > 0 ? p.DownloadExt : "jpg";
         string name = p.Site switch
         {
-            Site.Danbooru => DanbooruName(p.Md5, p.Characters, p.Copyrights, p.Artists, ext),
+            Site.Danbooru => DanbooruName(p.Md5, p.Characters, p.Copyrights, p.Artists, ext, p.Id),
             Site.Zerochan => ZerochanName(p, ext),
             _ => FromUrl(p.DownloadUrl) is { Length: > 0 } u ? u : (p.Md5.Length > 0 ? p.Md5 : p.Id.ToString()) + "." + ext,
         };
         return Safe(name);
     }
 
-    /// <summary>Danbooru's download name: up to 5 characters, up to 5 copyrights, then "drawn by" the artists, made lower
-    /// case with every run of other characters turned into one "_", between double underscores and the MD5.</summary>
-    public static string DanbooruName(string md5, IReadOnlyList<string> characters, IReadOnlyList<string> copyrights, IReadOnlyList<string> artists, string ext)
+    /// <summary>Danbooru's download name, as Danbooru's own code builds it (TagSetPresenter.humanized_essential_tag_string):
+    /// up to 5 characters and 1 copyright, by post count (the lists come in that order), without their "(qualifier)", then
+    /// "(copyright)" and "drawn by" the artists. Every run of other characters becomes one "_", between double underscores
+    /// and the MD5: "duncan_(azur_lane)" on Azur Lane by salmon88 → __duncan_azur_lane_drawn_by_salmon88__md5.jpg</summary>
+    public static string DanbooruName(string md5, IReadOnlyList<string> characters, IReadOnlyList<string> copyrights, IReadOnlyList<string> artists, string ext, long id = 0)
     {
-        var parts = new List<string>();
-        if (characters.Count > 0) parts.Add(Sentence(Cap(characters)));
-        if (copyrights.Count > 0) parts.Add(Sentence(Cap(copyrights)));
-        if (artists.Count > 0) { parts.Add("drawn by"); parts.Add(Sentence(artists.ToList())); }
-        string seo = string.Join(" ", parts).ToLowerInvariant();
-        seo = Regex.Replace(seo, "[^a-z0-9]+", "_");
+        var chars = characters.Select(Unqualified).Distinct().ToList();
+        var c = chars.Take(5).ToList();
+        if (chars.Count > 5) c.Add($"{chars.Count - 5} more");
+        string charText = Sentence(c);
+        var copies = copyrights.Select(Unqualified).Distinct().ToList();
+        var k = copies.Take(1).ToList();
+        if (copies.Count > 1) k.Add($"{copies.Count - 1} more");
+        string copyText = Sentence(k);
+        if (charText.Length > 0 && copyText.Length > 0) copyText = $"({copyText})";
+        string artText = Sentence(artists.ToList());
+        if (artText.Length > 0) artText = "drawn by " + artText;
+        string human = Regex.Replace($"{charText} {copyText} {artText}", @"\s+", " ").Trim();
+        if (human.Length == 0) human = "#" + id;
+        string seo = Regex.Replace(human, "[^a-z0-9]+", "_");
         seo = Regex.Replace(seo, "^_+|_+$", "");
         seo = Regex.Replace(seo, "_{2,}", "_");
         string stem = seo.Length > 0 ? $"__{seo}__{md5}" : md5;
         return $"{stem}.{ext}";
     }
 
-    private static List<string> Cap(IReadOnlyList<string> tags)
-    {
-        var l = tags.Take(5).ToList();
-        if (tags.Count > 5) l.Add($"and {tags.Count - 5} more");
-        return l;
-    }
+    /// <summary>Danbooru's Tag#unqualified_name: "duncan_(azur_lane)" → "duncan".</summary>
+    private static string Unqualified(string tag) => Regex.Replace(tag, @"_\(.*\)$", "").Replace('_', ' ');
 
     /// <summary>Ruby's to_sentence: "a", "a and b", "a, b, and c".</summary>
     private static string Sentence(List<string> items) => items.Count switch

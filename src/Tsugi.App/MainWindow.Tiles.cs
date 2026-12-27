@@ -65,11 +65,12 @@ public partial class MainWindow
             Add("Tick this page", TickPage, "Ghost", "Tick everything on screen");
             Add("Tick all", () => { foreach (var x in View.Items) _ticked.Add(x.Key); UpdateTickBar(); View.InvalidateVisual(); }, "Ghost", "Tick everything shown (Ctrl+A)");
             Add("Clear", () => { _ticked.Clear(); UpdateTickBar(); View.InvalidateVisual(); }, "Ghost", "Untick everything (Esc)");
-            _tickBar = new Border { Child = row, Background = Ui.R("BannerFill"), BorderBrush = Ui.R("BannerLine"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(14, 8, 14, 0), VerticalAlignment = VerticalAlignment.Top };
-            Work.Children.Add(_tickBar);
+            _tickBar = TickHost;
+            TickHost.Child = row;
         }
         _tickBar.Visibility = _ticked.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _tickText!.Text = $"{_ticked.Count:N0} ticked";
+        _tickText.Foreground = Ui.R("Accent");
     }
 
     private void TickPage()
@@ -302,6 +303,7 @@ public partial class MainWindow
     {
         try { if (p.FileUrl.Length == 0 || (p.Site == Site.Zerochan && p.FileSize == 0)) p = await _sites[p.Site].DetailsAsync(p, CancellationToken.None); }
         catch (Exception e) { Toast("Couldn't read the post: " + e.Message, true); return; }
+        try { p = await _sites[p.Site].ForSavingAsync(p, CancellationToken.None); } catch { }
         var dlg = new Microsoft.Win32.SaveFileDialog { FileName = FileNames.WebName(p), Title = "Save the original", Filter = $"{p.DownloadExt.ToUpperInvariant()} file|*.{p.DownloadExt}|All files|*.*", OverwritePrompt = true };
         if (Directory.Exists(_settings.LastSaveFolder)) dlg.InitialDirectory = _settings.LastSaveFolder;
         if (dlg.ShowDialog(this) != true) return;

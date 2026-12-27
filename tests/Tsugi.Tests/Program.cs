@@ -49,7 +49,10 @@ Post dan;
     Check(FileNames.PostFromName("Xenogears.full.4597509.jpg") == (Site.Zerochan, 4597509L) && FileNames.PostFromName("yande.re 324182 a b.jpg") == (Site.Yandere, 324182L), "post from a saved name");
     var taken = new HashSet<string> { Path.Combine("d", "a.jpg"), Path.Combine("d", "a (2).jpg") };
     Check(FileNames.Free("d", "a.jpg", taken.Contains) == Path.Combine("d", "a (3).jpg"), "never overwrites: (2), (3)…");
-    Check(FileNames.DanbooruName("m", new[] { "a", "b", "c", "d", "e", "f" }, Array.Empty<string>(), Array.Empty<string>(), "png") == "__a_b_c_d_e_and_and_1_more__m.png", "Danbooru name with many characters (Ruby's to_sentence quirk kept)");
+    Check(FileNames.DanbooruName("m", new[] { "a", "b", "c", "d", "e", "f" }, Array.Empty<string>(), Array.Empty<string>(), "png") == "__a_b_c_d_e_and_1_more__m.png", "Danbooru name with many characters");
+    Check(FileNames.DanbooruName("6aa71f8058898d0a45f021ac8bebd4d4", new[] { "duncan_(azur_lane)", "duncan_(bunny_spy_on_the_trail_of_secrets)_(azur_lane)" }, new[] { "azur_lane" }, new[] { "salmon88" }, "jpg")
+          == "__duncan_azur_lane_drawn_by_salmon88__6aa71f8058898d0a45f021ac8bebd4d4.jpg", "Danbooru name matches the website (post 12848585)");
+    Check(FileNames.DanbooruName("m", new[] { "a_(x)" }, new[] { "p", "q", "r" }, new[] { "z" }, "jpg") == "__a_p_and_2_more_drawn_by_z__m.jpg", "Danbooru name: one copyright and N more");
 }
 
 // ---- tags ----

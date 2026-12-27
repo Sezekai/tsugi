@@ -28,6 +28,8 @@ public abstract class SiteClient
     public abstract Task<List<TagHit>> SuggestAsync(string text, CancellationToken ct);
     /// <summary>Fills in what a search page leaves out (Zerochan's original file, Gelbooru's tag types). Returns the same post.</summary>
     public virtual Task<Post> DetailsAsync(Post p, CancellationToken ct) => Task.FromResult(p);
+    /// <summary>Anything the site's own Save As name needs that a search doesn't give (Danbooru: tag post counts).</summary>
+    public virtual Task<Post> ForSavingAsync(Post p, CancellationToken ct) => Task.FromResult(p);
     public virtual Task<List<Comment>> CommentsAsync(long id, CancellationToken ct) => Task.FromResult(new List<Comment>());
     public virtual Task<List<Note>> NotesAsync(long id, CancellationToken ct) => Task.FromResult(new List<Note>());
     public virtual Task<List<PoolInfo>> PoolsAsync(long id, CancellationToken ct) => Task.FromResult(new List<PoolInfo>());

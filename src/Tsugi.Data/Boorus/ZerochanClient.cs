@@ -30,7 +30,10 @@ public sealed class ZerochanClient : SiteClient
         string text;
         try { text = await GetText($"{Base}/{PathOf(query)}?json&l={Limit}&p={page}&s=id", ct); }
         catch (SiteException e) when (e.Message.Contains("404")) { return new SearchPage(new(), null, 0); }
-        using var doc = Net.ParseLenient(text);
+        JsonDocument doc;
+        try { doc = Net.ParseLenient(text); }
+        catch (JsonException) { return new SearchPage(new(), null, 0); }       // no such tag: Zerochan answers with a web page
+        using var _ = doc;
         var posts = new List<Post>();
         if (doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
             foreach (var e in items.EnumerateArray()) posts.Add(Parse(e));

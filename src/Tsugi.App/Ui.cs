@@ -134,4 +134,40 @@ public static class Ui
 
     /// <summary>Asks for a line of text in an in-app dialog. Null when cancelled.</summary>
     public static string? Ask(Window owner, string title, string text, string value, string action, Func<string, string?>? check = null) => Dialog.AskText(owner, title, text, value, action, check);
+
+    /// <summary>A text box with a faint hint inside it while it's empty.</summary>
+    public static Grid WithHint(TextBox box, string hint)
+    {
+        var g = new Grid();
+        var h = new TextBlock { Text = hint, Foreground = R("Faint"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 0, 0), IsHitTestVisible = false };
+        void Sync() => h.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        box.TextChanged += (_, _) => Sync();
+        Sync();
+        g.Children.Add(box); g.Children.Add(h);
+        return g;
+    }
+
+    /// <summary>A drop-down in the app's own look: a button showing the choice, opening a menu of the options.</summary>
+    public static Button Menu<T>(List<(string label, T value)> options, T current, Action<T> pick, double width = 0)
+    {
+        var text = new TextBlock { Text = options.FirstOrDefault(o => EqualityComparer<T>.Default.Equals(o.value, current)).label ?? options.FirstOrDefault().label ?? "", TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var row = new DockPanel();
+        var chev = new TextBlock { Text = "\uE70D", FontFamily = Icons, FontSize = 10, Margin = new Thickness(8, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(chev, Dock.Right); row.Children.Add(chev); row.Children.Add(text);
+        var b = new Button { Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        if (width > 0) b.Width = width;
+        b.Click += (_, _) =>
+        {
+            var m = new ContextMenu();
+            foreach (var (label, value) in options)
+            {
+                var mi = new MenuItem { Header = label, IsCheckable = true, IsChecked = EqualityComparer<T>.Default.Equals(value, current) };
+                var v = value; var l = label;
+                mi.Click += (_, _) => { current = v; text.Text = l; pick(v); };
+                m.Items.Add(mi);
+            }
+            m.PlacementTarget = b; m.Placement = PlacementMode.Bottom; m.IsOpen = true;
+        };
+        return b;
+    }
 }

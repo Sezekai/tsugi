@@ -59,13 +59,18 @@ public partial class MainWindow
         c2.Children.Add(Ui.Note("Gelbooru doesn't give file sizes, so its posts are left out of file size filters until downloaded."));
         c2.Children.Add(Ui.Head("Posted"));
         c2.Children.Add(Choice(new[] { ("Any time", (int?)null), ("Last week", 7), ("Last month", 30), ("Last 3 months", 90), ("Last 6 months", 180), ("Last year", 365) }, f.WithinDays, x => { f.WithinDays = x; Changed(); }));
-        var dates = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-        var from = new DatePicker { SelectedDate = f.PostedFrom?.ToLocalTime(), Width = 115, ToolTip = "Posted on or after" };
-        var to = new DatePicker { SelectedDate = f.PostedTo?.ToLocalTime(), Width = 115, Margin = new Thickness(6, 0, 0, 0), ToolTip = "Posted on or before" };
-        from.SelectedDateChanged += (_, _) => { f.PostedFrom = from.SelectedDate is DateTime d ? DateTime.SpecifyKind(d.Date, DateTimeKind.Utc) : null; Changed(); };
-        to.SelectedDateChanged += (_, _) => { f.PostedTo = to.SelectedDate is DateTime d ? DateTime.SpecifyKind(d.Date, DateTimeKind.Utc) : null; Changed(); };
-        dates.Children.Add(from); dates.Children.Add(to);
-        c2.Children.Add(new TextBlock { Text = "Between", Foreground = Ui.R("Faint"), FontSize = Ui.Caption, Margin = new Thickness(0, 6, 0, 0) });
+        var dates = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        var from = new TextBox { Text = f.PostedFrom?.ToString("yyyy-MM-dd") ?? "", Width = 100, ToolTip = "Posted on or after (year-month-day, e.g. 2025-06-01)" };
+        var to = new TextBox { Text = f.PostedTo?.ToString("yyyy-MM-dd") ?? "", Width = 100, ToolTip = "Posted on or before (year-month-day)" };
+        DateTime? ParseDate(string t) => DateTime.TryParse(t.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var d) || DateTime.TryParse(t.Trim(), CultureInfo.CurrentCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out d) ? DateTime.SpecifyKind(d.Date, DateTimeKind.Utc) : null;
+        void ApplyDates() { f.PostedFrom = ParseDate(from.Text); f.PostedTo = ParseDate(to.Text); Changed(); }
+        from.LostFocus += (_, _) => ApplyDates(); to.LostFocus += (_, _) => ApplyDates();
+        from.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) ApplyDates(); };
+        to.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) ApplyDates(); };
+        dates.Children.Add(Ui.WithHint(from, "From"));
+        dates.Children.Add(new TextBlock { Text = "to", Foreground = Ui.R("Faint"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) });
+        dates.Children.Add(Ui.WithHint(to, "To"));
+        c2.Children.Add(new TextBlock { Text = "Between (year-month-day)", Foreground = Ui.R("Faint"), FontSize = Ui.Caption, Margin = new Thickness(0, 6, 0, 0) });
         c2.Children.Add(dates);
         c2.Children.Add(Ui.Head("Older than"));
         c2.Children.Add(Choice(new[] { ("Any", (int?)null), ("A month", 30), ("A year", 365), ("2 years", 730), ("5 years", 1825) }, f.OlderThanDays, x => { f.OlderThanDays = x; Changed(); }));
@@ -210,10 +215,7 @@ public partial class MainWindow
                 var dir = new Button { Content = levels[k].Key is SortKey.Posted ? (levels[k].Descending ? "Newest first" : "Oldest first") : levels[k].Key == SortKey.Random ? "Reshuffle" : levels[k].Descending ? "Highest first" : "Lowest first", Margin = new Thickness(6, 0, 4, 0), MinWidth = 104 };
                 dir.Click += (_, _) => { if (levels[k].Key == SortKey.Random) _randomSeed = Environment.TickCount; else levels[k] = levels[k] with { Descending = !levels[k].Descending }; Apply(); };
                 DockPanel.SetDock(dir, Dock.Right); row.Children.Add(dir);
-                var combo = new ComboBox { Width = 190 };
-                foreach (var (key, label) in SortKeys) combo.Items.Add(new ComboBoxItem { Content = label, Tag = key, IsSelected = key == levels[k].Key });
-                combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is ComboBoxItem it && it.Tag is SortKey sk && sk != levels[k].Key) { levels[k] = new SortLevel(sk, sk != SortKey.Aspect); Apply(); } };
-                row.Children.Add(combo);
+                row.Children.Add(Ui.Menu(SortKeys.Select(x => (x.label, x.key)).ToList(), levels[k].Key, sk => { if (sk != levels[k].Key) { levels[k] = new SortLevel(sk, sk != SortKey.Aspect); Apply(); } }, 190));
                 list.Children.Add(row);
             }
         }

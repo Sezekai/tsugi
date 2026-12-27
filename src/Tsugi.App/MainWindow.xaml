@@ -68,7 +68,7 @@
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE710;" Click="OnNewCategory" ToolTip="New category"/>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8B5;" Click="OnImportButton" ToolTip="Import searches (Danbooru, Firefox bookmarks, Boorusama)"/>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8EF;" Click="OnFindSimilar" ToolTip="Find similar saved tags"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8C8;" Click="OnFindSimilar" ToolTip="Find similar saved tags"/>
                                     <TextBlock Text="Saved tags" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 </DockPanel>
                                 <Grid Margin="0,8,0,0">
@@ -135,7 +135,6 @@
                                         <TextBlock Text="Queue all…" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
-                                <TextBlock x:Name="CountText" DockPanel.Dock="Right" Foreground="{DynamicResource Sec}" VerticalAlignment="Center" Margin="8,0,12,0" Typography.NumeralAlignment="Tabular"/>
                                 <Button x:Name="FiltersBtn" DockPanel.Dock="Left" Click="OnFiltersButton" VerticalAlignment="Top" ToolTip="Filter: ratings, sizes, file types, dates, scores, sites, tags…">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xE71C;" FontFamily="{DynamicResource IconFont}" VerticalAlignment="Center" Margin="0,1,6,0"/>
@@ -154,13 +153,16 @@
                             </DockPanel>
                         </Border>
 
-                        <!-- what was left out of the sort, rate limits, live-only notes -->
-                        <Border x:Name="NoteBar" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource BannerFill}" BorderBrush="{DynamicResource BannerLine}" BorderThickness="0,0,0,1" Padding="12,6">
+                        <!-- what was left out of the sort, rate limits, live-only notes; and the tick bar -->
+                        <StackPanel Grid.Row="2">
+                        <Border x:Name="TickHost" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,6"/>
+                        <Border x:Name="NoteBar" Visibility="Collapsed" Background="{DynamicResource BannerFill}" BorderBrush="{DynamicResource BannerLine}" BorderThickness="0,0,0,1" Padding="12,6">
                             <DockPanel>
                                 <TextBlock Text="&#xE946;" FontFamily="{DynamicResource IconFont}" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,1,8,0"/>
                                 <TextBlock x:Name="NoteText" TextWrapping="Wrap" VerticalAlignment="Center"/>
                             </DockPanel>
                         </Border>
+                        </StackPanel>
 
                         <Grid x:Name="Work" Grid.Row="3" Background="{DynamicResource Ground}">
                             <local:PostGrid x:Name="View"/>
@@ -213,6 +215,7 @@
                 <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Log" Click="OnLogButton" Margin="8,0,0,0" Height="26"/>
                 <Button x:Name="StopBtn" DockPanel.Dock="Right" Content="Stop" Click="OnStopJob" Height="26" Visibility="Collapsed" Margin="8,0,0,0"/>
                 <Button x:Name="PauseBtn" DockPanel.Dock="Right" Content="Pause" Click="OnPauseJob" Height="26" Visibility="Collapsed" Margin="8,0,0,0"/>
+                <TextBlock x:Name="CountText" DockPanel.Dock="Right" Foreground="{DynamicResource Sec}" VerticalAlignment="Center" Margin="12,0,4,0" Typography.NumeralAlignment="Tabular"/>
                 <TextBlock x:Name="QueueText" DockPanel.Dock="Right" Foreground="{DynamicResource Sec}" VerticalAlignment="Center" Margin="12,0,8,0"/>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="JobName" FontWeight="SemiBold" Text="Ready" VerticalAlignment="Center"/>

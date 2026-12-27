@@ -77,22 +77,22 @@ public partial class MainWindow
         var opts = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
         opts.Children.Add(Ui.Check("Turn labels and bookmark folders into categories", _labelsAsCategories, on => _labelsAsCategories = on));
         opts.Children.Add(new TextBlock { Text = "Also put them in", Foreground = Ui.R("Sec"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 6, 0) });
-        var cat = new ComboBox { Width = 180 };
-        cat.Items.Add(new ComboBoxItem { Content = "(no category)", Tag = 0L, IsSelected = _importCategory == 0 });
-        foreach (var c in _categories) cat.Items.Add(new ComboBoxItem { Content = c.Name, Tag = c.Id, IsSelected = _importCategory == c.Id });
-        cat.SelectionChanged += (_, _) => _importCategory = cat.SelectedItem is ComboBoxItem it && it.Tag is long id ? id : 0;
-        opts.Children.Add(cat);
+        var options = new List<(string, long)> { ("No category", 0L) };
+        options.AddRange(_categories.Select(c => (c.Name, c.Id)));
+        opts.Children.Add(Ui.Menu(options, _importCategory, id => { _importCategory = id; }));
         var newCat = Ui.Btn("New category…", () => { if (NewCategory() is { } c) { _importCategory = c.Id; RefreshSearches(); ShowImport(); } }, "Ghost");
         opts.Children.Add(newCat);
         DockPanel.SetDock(opts, Dock.Top); dock.Children.Add(opts);
 
-        var find = new TextBox { Text = _importFind, Margin = new Thickness(0, 0, 0, 8), ToolTip = "Find in the list" };
+        var find = new TextBox { Text = _importFind, ToolTip = "Find in the list" };
         find.TextChanged += (_, _) => { _importFind = find.Text; RebuildImportList(); };
-        DockPanel.SetDock(find, Dock.Top); dock.Children.Add(find);
+        var findBox = Ui.WithHint(find, "Find in the list");
+        findBox.Margin = new Thickness(0, 0, 0, 8);
+        DockPanel.SetDock(findBox, Dock.Top); dock.Children.Add(findBox);
 
         var summary = new TextBlock { Foreground = Ui.R("Faint"), Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap };
         var bySource = _imports.GroupBy(r => r.S.Source).Select(g => $"{g.Count():N0} from {g.Key}");
-        summary.Text = $"{_imports.Count:N0} searches ({string.Join(", ", bySource)}) · {ticked:N0} ticked · {_imports.Count(r => r.AlreadySaved is not null):N0} already saved" + (_importSkipped.Count > 0 ? $" · {_importSkipped.Count} links skipped (below)" : "");
+        summary.Text = $"{_imports.Count:N0} searches ({string.Join(", ", bySource)}) · {ticked:N0} ticked · {_imports.Count(r => r.AlreadySaved is not null):N0} already saved" + (_importSkipped.Count > 0 ? $" · {Human.Count(_importSkipped.Count, "link", "links")} skipped (below)" : "");
         DockPanel.SetDock(summary, Dock.Top); dock.Children.Add(summary);
 
         _importList = new StackPanel();
@@ -177,7 +177,7 @@ public partial class MainWindow
             added++;
         }
         _importSkipped.AddRange(res.Skipped);
-        Toast($"{added:N0} searches added to the list" + (res.Skipped.Count > 0 ? $", {res.Skipped.Count} links skipped (see the bottom of the list)" : "") + ".");
+        Toast($"{added:N0} searches added to the list" + (res.Skipped.Count > 0 ? $", {Human.Count(res.Skipped.Count, "link", "links")} skipped (see the bottom of the list)" : "") + ".");
         AppLog.Info($"Import: {added} searches, {res.Skipped.Count} skipped.");
         ShowImport();
     }

@@ -179,6 +179,7 @@ public sealed class Downloader
                 try { Directory.CreateDirectory(folder); }
                 catch (Exception e) { Fail(item, p, $"The folder {folder} couldn't be made ({e.Message}). If it's on a drive that isn't connected, connect it and retry."); return; }
             }
+            try { p = await _sites[p.Site].ForSavingAsync(p, ct); } catch (OperationCanceledException) { throw; } catch { }
             string name = FileNames.WebName(p);
             af.Name = name;
             string path = FileNames.Free(folder, name);
@@ -238,7 +239,7 @@ public sealed class Downloader
                 long got = new FileInfo(part).Length;
                 if (total > 0 && got != total) throw new IOException($"The download stopped early ({Human.Size(got)} of {Human.Size(total)}).");
                 // the MD5 matches the site's, unless it's a converted video (ugoira) whose MD5 is the zip's
-                if (p.Md5.Length == 32 && p.VideoUrl.Length == 0 && !url.Contains("/sample/"))
+                if (p.Md5.Length == 32 && p.VideoUrl.Length == 0 && !url.Contains("/sample/") && p.Site != Site.Zerochan)
                 {
                     string h = await Md5Async(part, ct);
                     if (!h.Equals(p.Md5, StringComparison.OrdinalIgnoreCase)) throw new IOException("The file that arrived isn't the one the site lists (its MD5 is different), so it wasn't kept.");

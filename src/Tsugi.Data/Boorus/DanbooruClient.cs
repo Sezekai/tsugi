@@ -92,6 +92,25 @@ public sealed class DanbooruClient : SiteClient
         return doc.RootElement.EnumerateArray().Select(e => new TagHit(e.Str("name"), e.Int("post_count"), Kind(e.Int("category")))).ToList();
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> TagCounts = new();
+
+    /// <summary>Danbooru names files after the characters and copyright with the most posts, so put them in that order.</summary>
+    public override async Task<Post> ForSavingAsync(Post p, CancellationToken ct)
+    {
+        if (p.Characters.Length < 2 && p.Copyrights.Length < 2) return p;
+        var need = p.Characters.Concat(p.Copyrights).Where(t => !TagCounts.ContainsKey(t)).Distinct().ToList();
+        for (int i = 0; i < need.Count; i += 50)
+        {
+            string names = string.Join(",", need.Skip(i).Take(50));
+            using var doc = await GetJson($"{Base}/tags.json?search%5Bname_comma%5D={Net.Enc(names)}&only=name,post_count&limit=100{Auth}", ct);
+            foreach (var e in doc.RootElement.EnumerateArray()) TagCounts[e.Str("name")] = e.Long("post_count");
+        }
+        long Count(string t) => TagCounts.TryGetValue(t, out long n) ? n : 0;
+        p.Characters = p.Characters.OrderByDescending(Count).ToArray();
+        p.Copyrights = p.Copyrights.OrderByDescending(Count).ToArray();
+        return p;
+    }
+
     public static TagKind Kind(int category) => category switch { 1 => TagKind.Artist, 3 => TagKind.Copyright, 4 => TagKind.Character, 5 => TagKind.Meta, _ => TagKind.General };
 
     public override async Task<List<Comment>> CommentsAsync(long id, CancellationToken ct)
@@ -160,7 +179,8 @@ public sealed class DanbooruClient : SiteClient
         return all;
     }
 
-    public override string? FavouritesQuery => Me.User.Length > 0 ? "ordfav:" + Me.User : null;
+    /// <summary>fav: (not ordfav:) so pages go by post number like every other search.</summary>
+    public override string? FavouritesQuery => Me.User.Length > 0 ? "fav:" + Me.User : null;
 
     public override async Task<string?> TestAsync(CancellationToken ct)
     {

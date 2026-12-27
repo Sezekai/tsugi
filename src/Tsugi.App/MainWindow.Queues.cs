@@ -43,7 +43,7 @@ public partial class MainWindow
         var top = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
         var find = new TextBox { Text = _queueFind, ToolTip = "Find a queue" };
         find.TextChanged += (_, _) => { _queueFind = find.Text; RefreshQueuesSoon(); };
-        top.Children.Add(find);
+        top.Children.Add(Ui.WithHint(find, "Find a queue"));
         var bulk = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         var dlTicked = Ui.Btn(_queueTicks.Count > 0 ? $"Download {_queueTicks.Count} ticked" : "Download all waiting", () =>
         {
@@ -123,9 +123,9 @@ public partial class MainWindow
             if (running) _downloader.Stop();
             _db.DeleteQueue(q.Id); _marks.RefreshQueued(); _queueSel = -1; RefreshQueuesSoon(); ShowQueues();
         }, "DangerGhost");
-        DockPanel.SetDock(actions, Dock.Right); title.Children.Add(actions);
-        title.Children.Add(new TextBlock { Text = q.Name, FontSize = (double)FindResource("TitleSize"), FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
-        head.Children.Add(title);
+        head.Children.Add(new TextBlock { Text = q.Name, FontSize = (double)FindResource("TitleSize"), FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+        actions.HorizontalAlignment = HorizontalAlignment.Left;
+        head.Children.Add(actions);
         // the folder
         var folderRow = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
         string folder = q.Folder.Length > 0 ? q.Folder : Path.Combine(_settings.DownloadsDir, FileNames.Safe(q.Name));

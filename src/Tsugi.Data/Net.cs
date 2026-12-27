@@ -110,6 +110,12 @@ public static class Net
                 if (code == 401 || code == 403)
                     throw new SiteException(site, $"{Sites.Name(site)} refused the request ({code}). " + (site == Site.Gelbooru ? "Gelbooru needs your API key and user ID: add them in Settings → Accounts." : "Check your sign-in in Settings → Accounts."), needsSignIn: true);
                 if (code == 404) throw new SiteException(site, $"{Sites.Name(site)} has no such page (404).");
+                if (code >= 500 && site == Site.Zerochan)
+                {
+                    // Zerochan often answers a good list with status 500; keep it when the body is the JSON asked for
+                    string body = await resp.Content.ReadAsStringAsync(ct);
+                    if (body.TrimStart().StartsWith("{")) return body;
+                }
                 if (code >= 500) { last = new SiteException(site, $"{Sites.Name(site)} had a problem ({code})."); await Task.Delay(1500 * attempt, ct); continue; }
                 resp.EnsureSuccessStatusCode();
                 return await resp.Content.ReadAsStringAsync(ct);

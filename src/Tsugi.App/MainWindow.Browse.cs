@@ -604,7 +604,7 @@ public partial class MainWindow
         void Changed() { Reload(false, rebuild: true); BuildSiteStrip(); UpdateNote(); }
         Rebuild();
         stack.Children.Add(list);
-        var box = new TextBox { Margin = new Thickness(0, 8, 0, 0), ToolTip = "Type a tag; suggestions come from " + Sites.Name(site) };
+        var box = new TextBox { ToolTip = "Type a tag; suggestions come from " + Sites.Name(site) };
         var sugg = new StackPanel();
         var replace = new CheckBox { Content = "Replace the tags above (instead of adding)", Margin = new Thickness(0, 6, 0, 0), IsChecked = false };
         void Use(string tag)
@@ -645,7 +645,9 @@ public partial class MainWindow
             catch (Exception ex) { sugg.Children.Clear(); sugg.Children.Add(Ui.Note("Suggestions didn't load: " + ex.Message)); }
         };
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter && box.Text.Trim().Length > 0) { Use(box.Text.Trim()); e.Handled = true; } };
-        stack.Children.Add(box);
+        var boxWrap = Ui.WithHint(box, "Add a tag for " + Sites.Name(site));
+        boxWrap.Margin = new Thickness(0, 8, 0, 0);
+        stack.Children.Add(boxWrap);
         stack.Children.Add(sugg);
         stack.Children.Add(replace);
         var auto = Ui.Btn("Find this site's tag automatically", async () =>
@@ -777,7 +779,7 @@ public partial class MainWindow
                 var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
                 var on = new CheckBox { Content = Sites.Name(site), Width = 110, IsChecked = !copy.Off.Contains(site), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 0, 0) };
                 DockPanel.SetDock(on, Dock.Left); row.Children.Add(on);
-                var box = new TextBox { Text = string.Join("\n", copy.Queries.GetValueOrDefault(site) ?? new()), AcceptsReturn = true, MinHeight = 28, TextWrapping = TextWrapping.Wrap, VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(6, 4, 6, 4) };
+                var box = new TextBox { Text = string.Join("\n", copy.Queries.GetValueOrDefault(site) ?? new()), AcceptsReturn = true, Height = double.NaN, MinHeight = 28, TextWrapping = TextWrapping.Wrap, VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(6, 4, 6, 4) };
                 row.Children.Add(box);
                 panel.Children.Add(row);
                 boxes[site] = (box, on);
