@@ -28,7 +28,7 @@ public partial class MainWindow
             if (!View.Items.Any(e => e.Copies.Count > 1)) { AppLog.Error("Self-test: the same picture on two sites wasn't merged."); code = 2; }
 
             OpenSaved(_searches.First());
-            await Task.Delay(1500); { var rr = SearchBox.GetRectFromCharacterIndex(0); Toast($"diag: text x={rr.X:0} box w={SearchBox.ActualWidth:0} pad={SearchBox.Padding.Left} align={SearchBox.TextAlignment}/{SearchBox.HorizontalContentAlignment} flow={SearchBox.FlowDirection}"); } await Task.Delay(300); Shot("02-one-saved-tag");
+            await Task.Delay(1500); { var rr = SearchBox.GetRectFromCharacterIndex(0); if (Math.Abs(rr.X - SearchBox.Padding.Left) > 6) AppLog.Error($"Self-test: the search text starts at {rr.X:0} px, not after its {SearchBox.Padding.Left:0} px padding."); } Shot("02-one-saved-tag");
             LayGrid.IsChecked = true; await Task.Delay(800); Shot("03-grid");
             LayList.IsChecked = true; await Task.Delay(800); Shot("04-list");
             LayMasonry.IsChecked = true; await Task.Delay(500);
