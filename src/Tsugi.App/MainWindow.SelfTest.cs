@@ -62,6 +62,10 @@ public partial class MainWindow
             ShowScreen("Look"); await Task.Delay(1500); Shot("14-look");
             ShowScreen("Browse");
             ToggleKeys(); await Task.Delay(600); Shot("15-keys"); ToggleKeys();
+            // every built-in theme, on a saved tag
+            OpenSaved(_searches.First()); LayMasonry.IsChecked = true; await Task.Delay(1500);
+            foreach (var pre in Looks.Presets.Skip(1)) { Looks.Apply(Looks.FromPreset(pre)); await Task.Delay(700); Shot("theme-" + pre.Id); }
+            Looks.Apply(Looks.FromPreset(Looks.Presets[0]));
             // the smallest window
             WindowState = WindowState.Normal; Width = MinWidth; Height = MinHeight;
             await Task.Delay(1200); Shot("16-small-window");

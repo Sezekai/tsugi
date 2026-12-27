@@ -130,26 +130,24 @@ public partial class MainWindow
         string q = SideSearch.Text.Trim();
         SideHint.Visibility = q.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         SideSortBtn.Content = "Sort: " + _sideSort + " ▾";
-        SideList.Children.Clear();
+        SideList.Children.Clear(); SideTop.Children.Clear();
         int totalNew = fresh.Values.Sum();
 
-        SideList.Children.Add(SideRow("\uE8A9", "All saved tags", _searches.Count.ToString("N0"), totalNew, _current?.IsAll == true, null,
+        SideTop.Children.Add(SideRow(null, "All saved tags", _searches.Count.ToString("N0"), totalNew, _current?.IsAll == true, null,
             () => OpenAll(), null, tip: "Every saved tag in one blended view"));
 
         if (_categories.Count > 0)
         {
-            SideList.Children.Add(Ui.Head("Categories"));
             foreach (var c in _categories)
             {
                 var members = _searches.Where(s => s.Categories.Contains(c.Id)).ToList();
                 int n = members.Sum(m => fresh.GetValueOrDefault(m.Id));
                 var cat = c;
-                SideList.Children.Add(SideRow(null, c.Name, members.Count.ToString("N0"), n, _current?.CategoryId == c.Id, c.Colour,
+                SideTop.Children.Add(SideRow(null, c.Name, members.Count.ToString("N0"), n, _current?.CategoryId == c.Id, c.Colour,
                     () => OpenCategory(cat), anchor => CategoryMenu(anchor, cat), tip: $"Every saved tag in {c.Name}, blended"));
             }
         }
 
-        SideList.Children.Add(Ui.Head("Saved tags"));
         IEnumerable<SavedSearch> list = _searches.Where(s => q.Length == 0 || s.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || s.Queries.Values.SelectMany(x => x).Any(x => x.Contains(q, StringComparison.OrdinalIgnoreCase)));
         list = _sideSort switch
         {
@@ -180,23 +178,21 @@ public partial class MainWindow
         SetRailBadge("Browse", 0);
     }
 
+    /// <summary>One line of the sidebar: the name, then how many (faint) and how many are new (+12 in the accent). The chosen
+    /// one is in the accent; hovering lifts the row. Rows reach 8 px past the text on both sides so names line up with the labels.</summary>
     private FrameworkElement SideRow(string? glyph, string name, string detail, int fresh, bool on, string? dot, Action click, Action<FrameworkElement>? menu, string? tip = null)
     {
-        var row = new DockPanel { Margin = new Thickness(0), LastChildFill = true };
-        if (fresh > 0)
-        {
-            var badge = new Border { Background = Ui.R("Accent"), CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 0, 6, 0), Height = 16, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), ToolTip = $"{fresh:N0} new since you last looked" };
-            badge.Child = new TextBlock { Text = fresh > 999 ? "999+" : fresh.ToString("N0"), FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = Ui.R("OnAccent"), VerticalAlignment = VerticalAlignment.Center };
-            DockPanel.SetDock(badge, Dock.Right); row.Children.Add(badge);
-        }
-        var det = new TextBlock { Text = detail, Foreground = Ui.R("Faint"), FontSize = 12, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        DockPanel.SetDock(det, Dock.Right); row.Children.Add(det);
-        if (dot is not null) { var d = new Ellipse(); d.Width = d.Height = 8; d.Fill = Ui.Brush(dot); d.Margin = new Thickness(2, 0, 8, 0); d.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(d, Dock.Left); row.Children.Add(d); }
-        if (glyph is not null) { var g = new TextBlock { Text = glyph, FontFamily = Ui.Icons, FontSize = 12, Foreground = Ui.R("Sec"), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(g, Dock.Left); row.Children.Add(g); }
-        row.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = on ? Ui.R("Accent") : Ui.R("Text"), FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal });
-        var b = new Border { Child = row, Padding = new Thickness(8, 5, 8, 5), CornerRadius = new CornerRadius(6), Background = on ? Ui.R("Raised") : Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = tip };
-        b.MouseEnter += (_, _) => { if (!on) b.Background = Ui.R("Raised"); };
-        b.MouseLeave += (_, _) => { if (!on) b.Background = Brushes.Transparent; };
+        var row = new DockPanel { LastChildFill = true };
+        var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (fresh > 0) right.Children.Add(new TextBlock { Text = "+" + (fresh > 9999 ? "9,999" : fresh.ToString("N0")), Foreground = Ui.R("Accent"), FontSize = 12, Margin = new Thickness(8, 0, 0, 0), ToolTip = $"{fresh:N0} new since you last looked", Typography = { NumeralAlignment = FontNumeralAlignment.Tabular } });
+        right.Children.Insert(0, new TextBlock { Text = detail, Foreground = Ui.R("Faint"), FontSize = 12, Margin = new Thickness(8, 0, 0, 0), Typography = { NumeralAlignment = FontNumeralAlignment.Tabular } });
+        DockPanel.SetDock(right, Dock.Right); row.Children.Add(right);
+        if (dot is not null) { var d = new Ellipse(); d.Width = d.Height = 7; d.Fill = Ui.Brush(dot); d.Margin = new Thickness(0, 1, 9, 0); d.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(d, Dock.Left); row.Children.Add(d); }
+        if (glyph is not null) { var g = new TextBlock { Text = glyph, FontFamily = Ui.Icons, FontSize = 10, Foreground = Ui.R("Faint"), Margin = new Thickness(0, 1, 7, 0), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(g, Dock.Left); row.Children.Add(g); }
+        row.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = on ? Ui.R("Accent") : Ui.R("Text") });
+        var b = new Border { Child = row, Height = (double)FindResource("Rh") + 2, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(-8, 0, -8, 0), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = tip };
+        b.MouseEnter += (_, _) => b.Background = Ui.R("Raised");
+        b.MouseLeave += (_, _) => b.Background = Brushes.Transparent;
         b.MouseLeftButtonUp += (_, _) => click();
         if (menu is not null) b.MouseRightButtonUp += (_, e) => { menu(b); e.Handled = true; };
         return b;
@@ -509,6 +505,7 @@ public partial class MainWindow
         if (_shown.Hidden > 0) n += $" · {_shown.Hidden:N0} filtered out";
         if (v.Feed is { AllDone: false }) n += " · more loading as you scroll";
         CountText.Text = n;
+        UpdateMeta();
     }
 
     private void UpdateNote()
@@ -531,52 +528,68 @@ public partial class MainWindow
 
     // ---- the site strip ----
 
+    /// <summary>The header of the results: the view's name, then one chip per site with its tags and how many it has. The dot
+    /// in a chip turns that site off or on for this search; the rest of the chip opens its tags.</summary>
     private void BuildSiteStrip()
     {
         SiteStrip.Children.Clear();
         var v = _current;
-        if (v?.Draft is not { } d)
-        {
-            if (v is not null)
-            {
-                SiteStrip.Children.Add(new TextBlock { Text = v.Title, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
-                SiteStrip.Children.Add(new TextBlock { Text = $"{Human.Count(v.SearchIds.Count, "saved tag", "saved tags")} blended together. Open one to change its searches.", Foreground = Ui.R("Sec"), VerticalAlignment = VerticalAlignment.Center });
-            }
-            return;
-        }
+        ViewTitle.Text = v is null ? "Tsugi" : v.Draft is { } dd ? (dd.Id > 0 ? dd.Name : DisplayQuery(dd)) : v.Title;
+        UpdateMeta();
+        if (v?.Draft is not { } d) { SiteStrip.Visibility = Visibility.Collapsed; return; }
+        SiteStrip.Visibility = Visibility.Visible;
         foreach (var site in Sites.All)
         {
             var qs = d.Queries.TryGetValue(site, out var l) ? l : new List<string>();
-            bool off = d.Off.Contains(site) || qs.Count == 0;
+            bool switchedOff = d.Off.Contains(site);
+            bool off = switchedOff || qs.Count == 0;
             var status = v.Feed?.Status.Where(x => x.Site == site).ToList() ?? new();
             int? count = status.Count > 0 && status.All(x => x.Total.HasValue) ? status.Sum(x => x.Total) : _counts.GetValueOrDefault(site);
             if (count is null && d.Id > 0) { var st = _db.States(d.Id).Where(x => x.Site == site).ToList(); if (st.Count > 0 && st.All(x => x.Total.HasValue)) count = st.Sum(x => x.Total); }
             bool zero = !off && count == 0;
             string? err = status.FirstOrDefault(x => x.Error is not null)?.Error;
             bool loading = status.Any(x => x.Loading) || (_matching && !off);
+            bool problem = zero || err is not null;
 
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var badge = new Border { Background = Ui.Brush(Sites.Colour(site)), CornerRadius = new CornerRadius(4), Padding = new Thickness(5, 1, 5, 1), Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center, Opacity = off ? 0.45 : 1 };
-            badge.Child = new TextBlock { Text = Sites.Badge(site), FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = Brushes.Black };
-            row.Children.Add(badge);
-            string label = qs.Count == 0 ? "not searched" : string.Join("  |  ", qs);
-            row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = off ? Ui.R("Faint") : zero || err is not null ? Ui.R("Warn") : Ui.R("Text"), TextDecorations = d.Off.Contains(site) ? TextDecorations.Strikethrough : null });
-            string countText = off ? (d.Off.Contains(site) ? "off" : "") : err is not null ? "problem" : loading ? "…" : count is int c ? c.ToString("N0") : "";
-            if (countText.Length > 0) row.Children.Add(new TextBlock { Text = countText, Foreground = err is not null || zero ? Ui.R("Warn") : Ui.R("Faint"), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 12 });
-            var sw = new CheckBox { IsChecked = !d.Off.Contains(site), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = d.Off.Contains(site) ? $"Turn {Sites.Name(site)} back on for this search" : $"Turn {Sites.Name(site)} off for this search", IsEnabled = qs.Count > 0 };
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var s2 = site;
-            sw.Click += (_, _) => { if (sw.IsChecked == true) d.Off.Remove(s2); else d.Off.Add(s2); Reload(false, rebuild: true); BuildSiteStrip(); UpdateNote(); };
-            row.Children.Add(sw);
+            var dotBtn = new Border { Width = 18, Height = 18, Background = Brushes.Transparent, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(-4, 0, 3, 0),
+                ToolTip = qs.Count == 0 ? $"Not searched on {Sites.Name(site)}: click the chip to add a tag" : switchedOff ? $"Turn {Sites.Name(site)} back on for this search" : $"Turn {Sites.Name(site)} off for this search" };
+            var dot = new Ellipse { Width = 7, Height = 7, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            if (off) { dot.Stroke = Ui.R("Faint"); dot.StrokeThickness = 1.2; } else dot.Fill = Ui.Brush(Sites.Colour(site));
+            dotBtn.Child = dot;
+            if (qs.Count > 0) dotBtn.MouseLeftButtonUp += (_, e) => { if (switchedOff) d.Off.Remove(s2); else d.Off.Add(s2); Reload(false, rebuild: true); BuildSiteStrip(); UpdateNote(); e.Handled = true; };
+            row.Children.Add(dotBtn);
+            row.Children.Add(new TextBlock { Text = Sites.Name(site), Foreground = off ? Ui.R("Faint") : Ui.R("Text"), VerticalAlignment = VerticalAlignment.Center });
+            string label = qs.Count == 0 ? "not searched" : switchedOff ? "off" : string.Join(" | ", qs);
+            row.Children.Add(new TextBlock { Text = label, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 240, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = problem ? Ui.R("Warn") : Ui.R("Faint") });
+            string countText = off ? "" : err is not null ? "problem" : loading ? "…" : count is int c ? c.ToString("N0") : "";
+            if (countText.Length > 0) row.Children.Add(new TextBlock { Text = countText, Foreground = problem ? Ui.R("Warn") : Ui.R("Sec"), Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Typography = { NumeralAlignment = FontNumeralAlignment.Tabular } });
             var chip = new Border
             {
-                Child = row, Background = Ui.R("Raised"), BorderBrush = zero || err is not null ? Ui.R("Warn") : Ui.R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
-                Padding = new Thickness(6, 3, 8, 3), Margin = new Thickness(0, 0, 8, 4), Cursor = Cursors.Hand,
+                Child = row, Background = Brushes.Transparent, BorderBrush = problem ? Ui.R("Warn") : Ui.R("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
+                Height = 28, Padding = new Thickness(10, 0, 12, 0), Margin = new Thickness(0, 0, 8, 8), Cursor = Cursors.Hand,
                 ToolTip = (err ?? (zero ? $"{Sites.Name(site)} finds nothing for this. Click to correct the tag for {Sites.Name(site)}." : $"Click to change {Sites.Name(site)}'s tags for this search")) + (_how.TryGetValue(site, out var how) ? $"\nFound by: {how}" : "") + (status.Sum(x => x.Hidden) is int h and > 0 ? $"\n{h:N0} posts are hidden from your account by {Sites.Name(site)}." : ""),
             };
-            chip.MouseLeftButtonUp += (_, e) => { if (e.OriginalSource is not CheckBox) EditSiteTags(chip, d, s2); };
+            chip.MouseEnter += (_, _) => chip.Background = Ui.R("Raised");
+            chip.MouseLeave += (_, _) => chip.Background = Brushes.Transparent;
+            chip.MouseLeftButtonUp += (_, e) => { if (!e.Handled) EditSiteTags(chip, d, s2); };
             SiteStrip.Children.Add(chip);
         }
         if (d.Extra.Length > 0) SiteStrip.Children.Add(Ui.Chip("All sites: " + d.Extra, () => { d.Extra = ""; Reload(false, true); BuildSiteStrip(); }));
+    }
+
+    /// <summary>"704 posts · 38 new" beside the view's name.</summary>
+    private void UpdateMeta()
+    {
+        var v = _current;
+        if (v is null) { ViewMeta.Text = ""; return; }
+        var parts = new List<string>();
+        if (v.Draft is null) parts.Add(Human.Count(v.SearchIds.Count, "saved tag", "saved tags") + " blended");
+        if (_shown is not null) parts.Add(Human.Count(_shown.Entries.Count, "post", "posts") + (v.Feed is { AllDone: false } ? "+" : ""));
+        int fresh = v.SearchIds.Sum(id => _newCache.GetValueOrDefault(id));
+        if (fresh > 0) parts.Add($"{fresh:N0} new");
+        ViewMeta.Text = string.Join("  ·  ", parts);
     }
 
     /// <summary>The pop-out for one site's tags: each tag used there (searched as alternatives), add one with that site's suggestions.</summary>
@@ -674,10 +687,10 @@ public partial class MainWindow
 
     // ---- search box ----
 
-    private void OnSearchClick(object s, RoutedEventArgs e) => RunSearch(SearchBox.Text);
+    private void OnSearchClick(object s, RoutedEventArgs e) { if (_screen != "Browse") ShowScreen("Browse"); RunSearch(SearchBox.Text); }
     private void OnSearchKey(object s, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter) { _suggestPop?.SetCurrentValue(Popup.IsOpenProperty, false); RunSearch(SearchBox.Text); View.Focus(); e.Handled = true; }
+        if (e.Key == Key.Enter) { _suggestPop?.SetCurrentValue(Popup.IsOpenProperty, false); if (_screen != "Browse") ShowScreen("Browse"); RunSearch(SearchBox.Text); View.Focus(); e.Handled = true; }
         else if (e.Key == Key.Escape) { _suggestPop?.SetCurrentValue(Popup.IsOpenProperty, false); View.Focus(); e.Handled = true; }
         else if (e.Key == Key.Down && _suggestList?.Children.Count > 0) { (_suggestList.Children[0] as Button)?.Focus(); e.Handled = true; }
     }
@@ -831,7 +844,7 @@ public partial class MainWindow
             Chips.Children.Add(Ui.Chip(label, () => { c(v.Filters); UpdateChips(); ApplyView(false); }));
         }
         if (d.Count > 1) Chips.Children.Add(Ui.Btn("Clear all", () => { v.Filters = new FilterSet(); UpdateChips(); ApplyView(false); }, "Ghost"));
-        FiltersText.Text = d.Count == 0 ? "Filters" : $"Filters · {d.Count}";
+        FiltersText.Text = d.Count == 0 ? "none" : $"{d.Count} on";
     }
 
     private void SetSort(List<SortLevel> sort)

@@ -285,7 +285,7 @@ public sealed class PostGrid : FrameworkElement
         double ow = Application.Current.Resources["OutlineWidth"] is double w0 ? w0 : 2;
         var accentPen = new Pen(Res("OutlineBrush"), ow); accentPen.Freeze();
         var hoverPen = new Pen(Res("Line2"), 1); hoverPen.Freeze();
-        double rc = Math.Max(0, (Application.Current.Resources["RcValue"] is double rv ? rv : 6) - 1);
+        double rc = Math.Min(4, Math.Max(0, (Application.Current.Resources["RcValue"] is double rv ? rv : 6) - 1));   // pictures keep small corners even with pill buttons
         var shown = new List<(Entry, Rect)>();
 
         foreach (int i in _visible)
@@ -303,7 +303,14 @@ public sealed class PostGrid : FrameworkElement
             if (bmp is not null) DrawFill(dc, bmp, r);
             else if (Images.Failed(e.Best)) DrawGlyph(dc, "\uE91B", r, faint);
             if (ticked) dc.DrawRectangle(sel, null, r);
-            if (marks.HasFlag(TileMark.New)) dc.DrawRectangle(accent, null, new Rect(r.X, r.Y, r.Width, 3));
+            bool tickShown = ticked || AnyTicked || i == _hover;
+            if (marks.HasFlag(TileMark.New) && !tickShown && r.Width > 40)
+            {
+                // new: a small accent dot in the top right corner, ringed so it shows on any picture
+                var c = new Point(r.Right - 12, r.Y + 12);
+                dc.DrawEllipse(LabelBack, null, c, 7, 7);
+                dc.DrawEllipse(accent, null, c, 4, 4);
+            }
             // bottom left: the sites it's on; bottom right: video length or GIF
             if (ShowBadges) DrawBadges(dc, e, r);
             var b = e.Best;
@@ -311,7 +318,7 @@ public sealed class PostGrid : FrameworkElement
             else if (b.Kind == MediaKind.Gif) DrawLabel(dc, "GIF", r);
             DrawMarks(dc, marks, r);
             if (FromLabel?.Invoke(e) is { Length: > 0 } from && r.Width > 120) DrawFrom(dc, from, r);
-            if (ticked || AnyTicked || i == _hover) DrawTick(dc, r, ticked, accent);
+            if (tickShown) DrawTick(dc, r, ticked, accent);
             dc.Pop();
             if (i == _selected) dc.DrawRoundedRectangle(null, accentPen, Rect.Inflate(r, ow * 0.75, ow * 0.75), rc + 1, rc + 1);
             else if (i == _hover) dc.DrawRoundedRectangle(null, hoverPen, Rect.Inflate(r, 0.5, 0.5), rc + 0.5, rc + 0.5);
@@ -394,16 +401,17 @@ public sealed class PostGrid : FrameworkElement
 
     private void DrawBadges(DrawingContext dc, Entry e, Rect r)
     {
-        double x = r.X + 6, y = r.Bottom - 6 - 17;
+        // the sites it's on: small dark chips, so the picture stays the colour on the tile
+        double x = r.X + 8, y = r.Bottom - 8 - 17;
         if (r.Width < 70) return;
         foreach (var s in e.SitesOn)
         {
-            var ft = Text(Sites.Badge(s), 10, Brushes.Black, true);
-            var box = new Rect(x, y, ft.Width + 9, 17);
+            var ft = Text(Sites.Badge(s), 9.5, Brushes.White, true);
+            var box = new Rect(x, y, ft.Width + 11, 17);
             if (box.Right > r.Right - 50) break;
-            dc.DrawRoundedRectangle(SiteBrush[s], null, box, 4, 4);
-            dc.DrawText(ft, new Point(box.X + 4.5, box.Y + (17 - ft.Height) / 2));
-            x += box.Width + 3;
+            dc.DrawRoundedRectangle(LabelBack, null, box, 2, 2);
+            dc.DrawText(ft, new Point(box.X + 5.5, box.Y + (17 - ft.Height) / 2));
+            x += box.Width + 4;
         }
     }
 

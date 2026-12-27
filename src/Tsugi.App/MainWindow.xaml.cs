@@ -153,50 +153,56 @@ public partial class MainWindow : Window
 
     // ---- the rail and the screens ----
 
-    private readonly Dictionary<string, (Button btn, TextBlock? badge)> _railItems = new();
+    private readonly Dictionary<string, (RadioButton btn, TextBlock? badge)> _railItems = new();
 
+    /// <summary>The menu along the top: words, the chosen one underlined in the accent; Queues shows how many are waiting.</summary>
     private void BuildRail()
     {
-        RailTop.Children.Clear(); RailBottom.Children.Clear(); _railItems.Clear();
-        void Add(Panel to, string id, string glyph, string label, string tip, Action click)
+        NavBar.Children.Clear(); _railItems.Clear();
+        void Add(string id, string label, string tip)
         {
-            var icon = new TextBlock { Text = glyph, FontFamily = Ui.Icons, FontSize = 19, HorizontalAlignment = HorizontalAlignment.Center };
-            var text = new TextBlock { Text = label, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) };
-            var badge = new TextBlock { FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Ui.R("OnAccent"), Margin = new Thickness(5, 0, 5, 0) };
-            var badgeBox = new Border { Background = Ui.R("Accent"), CornerRadius = new CornerRadius(8), MinWidth = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -2, 4, 0), Child = badge, Visibility = Visibility.Collapsed };
-            var stack = new StackPanel(); stack.Children.Add(icon); stack.Children.Add(text);
-            var g = new Grid(); g.Children.Add(stack); g.Children.Add(badgeBox);
-            var b = new Button { Content = g, Width = 56, Height = 52, Margin = new Thickness(4, 2, 4, 2), Style = Ui.S("Ghost"), ToolTip = tip, Padding = new Thickness(0) };
-            b.Click += (_, _) => click();
-            to.Children.Add(b);
+            var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
+            var badge = new TextBlock { Foreground = Ui.R("Accent"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, Typography = { NumeralAlignment = FontNumeralAlignment.Tabular } };
+            var content = new StackPanel { Orientation = Orientation.Horizontal }; content.Children.Add(text); content.Children.Add(badge);
+            var b = new RadioButton { Content = content, Style = Ui.S("Tab"), GroupName = "nav", ToolTip = tip };
+            b.Click += (_, _) => ShowScreen(id);
+            NavBar.Children.Add(b);
             _railItems[id] = (b, badge);
         }
-        Add(RailTop, "Browse", "\uE721", "Browse", "Search and your saved tags", () => ShowScreen("Browse"));
-        Add(RailTop, "Queues", "\uE896", "Queues", "Download queues", () => ShowScreen("Queues"));
-        Add(RailTop, "Import", "\uE8B5", "Import", "Import searches: Danbooru saved searches, Firefox bookmarks, Boorusama", () => ShowScreen("Import"));
-        Add(RailBottom, "Look", "\uE790", "Look", "Look: colours, font and shape", () => ShowScreen("Look"));
-        Add(RailBottom, "Settings", "\uE713", "Settings", "Settings (S)", () => ShowScreen("Settings"));
-        Add(RailBottom, "Keys", "\uE765", "Keys", "Keyboard shortcuts (K)", ToggleKeys);
-        Add(RailBottom, "Log", "\uE8A5", "Log", "Log (L)", ToggleLog);
-        RailBar.Visibility = _settings.RailHidden ? Visibility.Collapsed : Visibility.Visible;
+        Add("Browse", "Browse", "Search and your saved tags");
+        Add("Queues", "Queues", "Download queues");
+        Add("Import", "Import", "Import searches: Danbooru saved searches, Firefox bookmarks, Boorusama");
+        Add("Look", "Look", "Look: themes, colours, fonts and shape");
+        Add("Settings", "Settings", "Settings (S)");
+        NavBar.Visibility = _settings.RailHidden ? Visibility.Collapsed : Visibility.Visible;
         MarkRail();
+        Looks.Changed += ApplyLookExtras;
+        ApplyLookExtras();
     }
+
+    /// <summary>Bits of the look that brushes alone don't reach.</summary>
+    private void ApplyLookExtras()
+    {
+        var acc = ((SolidColorBrush)Ui.R("Accent")).Color;
+        var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+        g.GradientStops.Add(new GradientStop(acc, 0)); g.GradientStops.Add(new GradientStop(Color.FromArgb(0, acc.R, acc.G, acc.B), 0.75));
+        SideDivider.Background = g;
+        CollectionsLabel.Text = Ui.Spaced("Collections"); SavedLabel.Text = Ui.Spaced("Saved tags");
+        foreach (var (_, (_, badge)) in _railItems) if (badge is not null) badge.Foreground = Ui.R("Accent");
+    }
+
+    private void OnKeysButton(object s, RoutedEventArgs e) => ToggleKeys();
 
     private void MarkRail()
     {
-        foreach (var (id, (b, _)) in _railItems)
-        {
-            bool on = id == _screen;
-            b.Background = on ? Ui.R("Raised") : Brushes.Transparent;
-            if (b.Content is Grid g && g.Children[0] is StackPanel s && s.Children[0] is TextBlock icon) icon.Foreground = on ? Ui.R("Accent") : Ui.R("Text");
-        }
+        foreach (var (id, (b, _)) in _railItems) b.IsChecked = id == _screen;
     }
 
     private void SetRailBadge(string id, int n)
     {
         if (!_railItems.TryGetValue(id, out var item) || item.badge is null) return;
         item.badge.Text = n > 999 ? "999+" : n.ToString("N0");
-        ((Border)item.badge.Parent).Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+        item.badge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ShowScreen(string id)
@@ -222,9 +228,11 @@ public partial class MainWindow : Window
     private void ShowPage(string title, string what, UIElement content)
     {
         var dock = new DockPanel { Margin = new Thickness(0) };
-        var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(24, 16, 24, 10) };
-        head.Children.Add(new TextBlock { Text = title, FontSize = (double)FindResource("TitleSize") + 2, FontWeight = FontWeights.Bold });
-        head.Children.Add(new TextBlock { Text = what, Foreground = Ui.R("Sec"), Margin = new Thickness(14, 0, 0, 2), VerticalAlignment = VerticalAlignment.Bottom, TextTrimming = TextTrimming.CharacterEllipsis });
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(28, 20, 28, 14) };
+        var t = new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Bottom };
+        t.SetResourceReference(TextBlock.FontFamilyProperty, "HeadFont"); t.SetResourceReference(TextBlock.FontSizeProperty, "PageTitleSize");
+        head.Children.Add(t);
+        head.Children.Add(new TextBlock { Text = what, Foreground = Ui.R("Sec"), Margin = new Thickness(14, 0, 0, 7), VerticalAlignment = VerticalAlignment.Bottom, TextTrimming = TextTrimming.CharacterEllipsis });
         DockPanel.SetDock(head, Dock.Top);
         dock.Children.Add(head);
         dock.Children.Add(content);
@@ -323,7 +331,7 @@ public partial class MainWindow : Window
         else
         {
             TitleBar.Visibility = Visibility.Visible;
-            Chrome.CaptionHeight = 32;
+            Chrome.CaptionHeight = 64;
             WindowState = WindowState.Normal;
             WindowStyle = WindowStyle.SingleBorderWindow;
             WindowState = _beforeFull;
@@ -337,15 +345,15 @@ public partial class MainWindow : Window
         if (ViewerOpen) { ToggleViewerPanel(); return; }
         _panelsHidden = !_panelsHidden;
         var v = _panelsHidden ? Visibility.Collapsed : Visibility.Visible;
-        SearchBar.Visibility = v; SummaryBar.Visibility = v; StatusBar.Visibility = v;
-        if (_panelsHidden) { SideCol.Width = new GridLength(0); Side.Visibility = Visibility.Collapsed; SideSplit.Visibility = Visibility.Collapsed; RailBar.Visibility = Visibility.Collapsed; }
-        else { ApplySidebar(); RailBar.Visibility = _settings.RailHidden ? Visibility.Collapsed : Visibility.Visible; }
+        ResultsHead.Visibility = v; TitleBar.Visibility = v; StatusBar.Visibility = v;
+        if (_panelsHidden) { SideCol.Width = new GridLength(0); Side.Visibility = Visibility.Collapsed; SideSplit.Visibility = Visibility.Collapsed; }
+        else ApplySidebar();
     }
 
     private void ToggleRail()
     {
         _settings.RailHidden = !_settings.RailHidden; _settings.Save();
-        RailBar.Visibility = _settings.RailHidden ? Visibility.Collapsed : Visibility.Visible;
+        NavBar.Visibility = _settings.RailHidden ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void ToggleSidebar() { _settings.SidebarHidden = !_settings.SidebarHidden; _settings.Save(); ApplySidebar(); }

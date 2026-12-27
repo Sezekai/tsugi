@@ -34,7 +34,11 @@ public static class Ui
         return p;
     }
 
-    public static TextBlock Title(string t) => new() { Text = t, FontWeight = FontWeights.Bold, FontSize = (double)Application.Current.Resources["TitleSize"], Margin = new Thickness(0, 0, 0, 2) };
+    public static TextBlock Title(string t) => new() { Text = t, FontFamily = (FontFamily)Application.Current.Resources["HeadFont"], FontSize = (double)Application.Current.Resources["TitleSize"] + 3, Margin = new Thickness(0, 0, 0, 4) };
+    /// <summary>A section name: small capitals in the heading font and the accent, letters spaced out.</summary>
+    public static TextBlock Label(string t) => new() { Text = Spaced(t), Style = S("Label") };
+    /// <summary>"Saved tags" → "S A V E D  T A G S" with thin spaces, as WPF text has no letter spacing.</summary>
+    public static string Spaced(string t) => string.Join("\u2009", t.ToUpperInvariant().Select(c => c == ' ' ? "\u2009" : c.ToString()));
     public static TextBlock Head(string t) => new() { Text = t, FontWeight = FontWeights.SemiBold, Foreground = R("Sec"), FontSize = Caption, Margin = new Thickness(0, 12, 0, 6) };
     public static TextBlock Note(string t) => new() { Text = t, Foreground = R("Faint"), FontSize = Caption, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) };
     public static TextBlock Text(string t, string brush = "Text") => new() { Text = t, Foreground = R(brush), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };

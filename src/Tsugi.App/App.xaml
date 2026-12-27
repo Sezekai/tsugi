@@ -27,6 +27,8 @@
             <GradientStop Color="#b38cff" Offset="1"/>
         </LinearGradientBrush>
         <FontFamily x:Key="AppFont">pack://application:,,,/Assets/Fonts/inter/#Inter</FontFamily>
+        <FontFamily x:Key="HeadFont">pack://application:,,,/Assets/Fonts/shippori-mincho/#Shippori Mincho Medium</FontFamily>
+        <sys:Double x:Key="PageTitleSize">34</sys:Double>
         <FontFamily x:Key="MonoFont">pack://application:,,,/Assets/Fonts/jetbrains-mono/#JetBrains Mono</FontFamily>
         <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
         <SolidColorBrush x:Key="SelectTint" Color="#1EFF8E40"/>
@@ -59,9 +61,9 @@
             <Setter Property="Foreground" Value="{DynamicResource Text}"/>
             <Setter Property="Background" Value="{DynamicResource Raised}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontWeight" Value="Normal"/>
             <Setter Property="Height" Value="{DynamicResource Ch}"/>
-            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Padding" Value="14,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
@@ -84,7 +86,50 @@
             <Setter Property="Background" Value="{DynamicResource Grad}"/>
             <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="18,0"/>
             <Setter Property="Effect" Value="{DynamicResource PrimaryEffect}"/>
+        </Style>
+
+        <!-- Outline: no fill, a strong line (Save as tag, secondary actions in headers) -->
+        <Style x:Key="Outline" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line2}"/>
+        </Style>
+
+        <!-- Tab: words with a line under the chosen one (the menu, the view switch) -->
+        <Style x:Key="Tab" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource Sec}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Height" Value="{DynamicResource Ch}"/>
+            <Setter Property="Margin" Value="0,0,20,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid Background="Transparent">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                            <Border x:Name="U" Height="1" VerticalAlignment="Bottom" Margin="0,0,0,3" Background="Transparent"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Text}"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="U" Property="Background" Value="{DynamicResource Line2}"/></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="U" Property="Background" Value="{DynamicResource Accent}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Section names: the heading font, small capitals in the accent -->
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{DynamicResource HeadFont}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
 
         <Style x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -201,7 +246,7 @@
 
         <!-- Progress: raised2 track, gradient fill -->
         <Style TargetType="ProgressBar">
-            <Setter Property="Height" Value="6"/>
+            <Setter Property="Height" Value="4"/>
             <Setter Property="Background" Value="{DynamicResource Raised2}"/>
             <Setter Property="Foreground" Value="{DynamicResource Grad}"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -209,8 +254,8 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ProgressBar">
                         <Grid x:Name="TemplateRoot" ClipToBounds="True">
-                            <Border Background="{TemplateBinding Background}" CornerRadius="3"/>
-                            <Border x:Name="PART_Track" CornerRadius="3"/>
+                            <Border Background="{TemplateBinding Background}" CornerRadius="2"/>
+                            <Border x:Name="PART_Track" CornerRadius="2"/>
                             <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" CornerRadius="3"/>
                             <Border x:Name="Slider" Width="60" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" CornerRadius="3" Visibility="Collapsed">
                                 <Border.RenderTransform><TranslateTransform x:Name="SlideX"/></Border.RenderTransform>
@@ -280,6 +325,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                            <Trigger Property="AcceptsReturn" Value="True"><Setter TargetName="B" Property="CornerRadius" Value="8"/></Trigger>
+                            <Trigger Property="IsReadOnly" Value="True"><Setter TargetName="B" Property="CornerRadius" Value="8"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>

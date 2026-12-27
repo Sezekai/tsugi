@@ -56,8 +56,9 @@ public partial class MainWindow
         if (_lookLeft is null) return;
         var p = _lookLeft; p.Children.Clear();
         p.Children.Add(Ui.Title("Themes"));
-        p.Children.Add(Ui.Note(Looks.Describe(Cur)));
-        p.Children.Add(ThemeCard(new Theme(), "Default", builtIn: true));
+        p.Children.Add(Ui.Note("Pick one, then change anything on the right and save it as your own."));
+        foreach (var pre in Looks.Presets) p.Children.Add(ThemeCard(Looks.FromPreset(pre), pre.Name, builtIn: true, blurb: pre.Blurb));
+        if (_looks.Saved.Count > 0) { var yours = Ui.Label("Your themes"); yours.Margin = new Thickness(0, 10, 0, 8); p.Children.Add(yours); }
         foreach (var t in _looks.Saved.ToList()) p.Children.Add(ThemeCard(t, t.Name, builtIn: false));
         var row = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
         void B(string label, Action a, string tip) { var b = Ui.Btn(label, a, null, tip); b.Margin = new Thickness(0, 0, 6, 6); row.Children.Add(b); }
@@ -74,18 +75,25 @@ public partial class MainWindow
         p.Children.Add(row);
     }
 
-    private FrameworkElement ThemeCard(Theme t, string name, bool builtIn)
+    private FrameworkElement ThemeCard(Theme t, string name, bool builtIn, string? blurb = null)
     {
         bool active = string.Equals(_looks.Active, name, StringComparison.OrdinalIgnoreCase);
         bool edited = active && JsonSerializer.Serialize(Strip(t)) != JsonSerializer.Serialize(Strip(Cur));
         var stack = new StackPanel();
         var strip = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
-        foreach (var k in new[] { "ground", "panel", "raised" })
-            strip.Children.Add(new Border { Width = 34, Height = 16, Background = Ui.Brush(t.Background[k]), BorderBrush = Ui.R("Line2"), BorderThickness = new Thickness(1, 1, 0, 1) });
-        strip.Children.Add(new Border { Width = 70, Height = 16, Background = Looks.Gradient(t.Accent.Stops, t.Accent.Angle), BorderBrush = Ui.R("Line2"), BorderThickness = new Thickness(1) });
+        // the theme in small: its ground with a line of text and its accent seam
+        var mini = new Grid { Height = 34, Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
+        mini.Children.Add(new Border { Background = Ui.Brush(t.Background["ground"]), BorderBrush = Ui.Brush(t.Background["line2"]), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4) });
+        var miniRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0) };
+        miniRow.Children.Add(new TextBlock { Text = "Tsugi", FontFamily = Looks.FontFor(Looks.SerifHeading), FontSize = 14, Foreground = Ui.Brush(t.Background["text"]), VerticalAlignment = VerticalAlignment.Center });
+        miniRow.Children.Add(new Border { Width = 60, Height = 2, Background = Looks.Gradient(t.Accent.Stops, t.Accent.Angle), Margin = new Thickness(10, 2, 10, 0), VerticalAlignment = VerticalAlignment.Center });
+        miniRow.Children.Add(new Border { Width = 42, Height = 16, CornerRadius = new CornerRadius(8), Background = Looks.Gradient(t.Accent.Stops, t.Accent.Angle), VerticalAlignment = VerticalAlignment.Center });
+        mini.Children.Add(miniRow);
+        strip.Children.Add(mini);
         stack.Children.Add(strip);
-        stack.Children.Add(new TextBlock { Text = name + (edited ? " (edited)" : ""), FontWeight = FontWeights.SemiBold });
-        stack.Children.Add(new TextBlock { Text = t.Font.Family, Foreground = Ui.R("Faint"), FontSize = Ui.Caption, FontFamily = Looks.FontFor(t.Font.Family) });
+        var nameText = new TextBlock { Text = name + (edited ? " (edited)" : ""), FontSize = 15, FontFamily = t.Heading.Family == "Same as the text" ? Looks.FontFor(t.Font.Family) : Looks.FontFor(t.Heading.Family) };
+        stack.Children.Add(nameText);
+        stack.Children.Add(new TextBlock { Text = blurb ?? t.Font.Family, Foreground = Ui.R("Faint"), FontSize = Ui.Caption, TextTrimming = TextTrimming.CharacterEllipsis });
         var card = new Border
         {
             Child = stack, Background = Ui.R("Raised"), BorderBrush = active ? Ui.R("Accent") : Ui.R("Line"), BorderThickness = new Thickness(1),
@@ -169,9 +177,9 @@ public partial class MainWindow
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         var close = Ui.Btn("Close", () => ShowScreen("Browse"), "Ghost");
         DockPanel.SetDock(close, Dock.Right); top.Children.Add(close);
-        var reset = Ui.Btn("Reset to default", () => { _looks.Current = new Theme(); _looks.Active = "Default"; LookChanged(rebuild: true); }, null, "Obsidian, Sakura → Violet, Inter, Standard, Compact, Flat; saved themes stay");
+        var reset = Ui.Btn("Reset to Gold", () => { _looks.Current = Looks.FromPreset(Looks.Presets[0]); _looks.Active = "Gold"; LookChanged(rebuild: true); }, null, "Back to the Gold theme; your saved themes stay");
         DockPanel.SetDock(reset, Dock.Right); reset.Margin = new Thickness(0, 0, 8, 0); top.Children.Add(reset);
-        top.Children.Add(new TextBlock { Text = "Look", FontSize = (double)FindResource("TitleSize"), FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+        top.Children.Add(new TextBlock { Text = "Make your own", FontFamily = (FontFamily)FindResource("HeadFont"), FontSize = 20, VerticalAlignment = VerticalAlignment.Center });
         p.Children.Add(top);
 
         // preview
@@ -276,7 +284,7 @@ public partial class MainWindow
         // font
         var fo = Card(p, "Font", "Every font is shown in its own face.");
         var fw = new WrapPanel();
-        foreach (var (_, fam) in Looks.Bundled.Where(b => b.family != "JetBrains Mono"))
+        foreach (var (_, fam) in Looks.Bundled.Where(b => b.family is not ("JetBrains Mono" or Looks.SerifHeading)))
             fw.Children.Add(FontButton(fam, true));
         fo.Children.Add(fw);
         fo.Children.Add(Ui.Head("Fonts on this computer"));
@@ -307,10 +315,27 @@ public partial class MainWindow
         sizeRow.Children.Add(new Border { Style = Ui.S("Track"), Child = sizes });
         fo.Children.Add(sizeRow);
 
+        // headings
+        var hd = Card(p, "Heading font", "For page titles, the view's name and section names.");
+        var hw = new WrapPanel();
+        var headChoices = new List<string> { Looks.SerifHeading, "Same as the text" };
+        headChoices.AddRange(new[] { "Yu Mincho", "Georgia", "Cambria", "Constantia" }.Where(Looks.Installed));
+        headChoices.AddRange(Looks.AddedFonts().Keys);
+        foreach (var fam in headChoices.Distinct())
+        {
+            string f = fam;
+            var btn = new Button { Margin = new Thickness(0, 0, 6, 6), ToolTip = f == "Same as the text" ? "Titles in the body font" : "Use " + f + " for titles" };
+            btn.Content = new TextBlock { Text = f == Looks.SerifHeading ? "Shippori Mincho" : f, FontSize = 15, FontFamily = f == "Same as the text" ? Looks.FontFor(Cur.Font.Family) : Looks.FontFor(f) };
+            if (string.Equals(Cur.Heading.Family, f, StringComparison.OrdinalIgnoreCase)) btn.BorderBrush = Ui.R("Accent");
+            btn.Click += (_, _) => { Cur.Heading.Family = f; LookChanged(rebuild: true); };
+            hw.Children.Add(btn);
+        }
+        hd.Children.Add(hw);
+
         // shape and spacing
         var sh = Card(p, "Shape, spacing and buttons", "");
         sh.Children.Add(PresetRow("Corners", Looks.CornerPresets.Select(c => (c.name, Cur.Corners.Control == c.control && Cur.Corners.Panel == c.panel, (Action)(() => { Cur.Corners.Control = c.control; Cur.Corners.Panel = c.panel; LookChanged(rebuild: true); })))));
-        sh.Children.Add(SliderRow("Control corners", 0, 16, Cur.Corners.Control, v => $"{v:0} px", v => { Cur.Corners.Control = Math.Round(v); Looks.Apply(Cur); Looks.Save(_looks); View.InvalidateVisual(); }));
+        sh.Children.Add(SliderRow("Control corners", 0, 20, Cur.Corners.Control, v => $"{v:0} px", v => { Cur.Corners.Control = Math.Round(v); Looks.Apply(Cur); Looks.Save(_looks); View.InvalidateVisual(); }));
         sh.Children.Add(SliderRow("Panel corners", 0, 24, Cur.Corners.Panel, v => $"{v:0} px", v => { Cur.Corners.Panel = Math.Round(v); Looks.Apply(Cur); Looks.Save(_looks); }));
         sh.Children.Add(PresetRow("Density", Looks.DensityPresets.Select(d => (d.name, Cur.Density.Control == d.control && Cur.Density.Row == d.row, (Action)(() => { Cur.Density.Control = d.control; Cur.Density.Row = d.row; LookChanged(rebuild: true); })))));
         sh.Children.Add(SliderRow("Control height", 24, 44, Cur.Density.Control, v => $"{v:0} px", v => { Cur.Density.Control = Math.Round(v); Looks.Apply(Cur); Looks.Save(_looks); }));

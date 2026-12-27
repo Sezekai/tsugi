@@ -8,7 +8,7 @@
         FontFamily="{DynamicResource AppFont}" FontSize="{DynamicResource BaseSize}" TextElement.Foreground="{DynamicResource Text}"
         PreviewKeyDown="OnKey" PreviewMouseDown="OnMouseButtons" StateChanged="OnStateChanged" Closing="OnClosing">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome x:Name="Chrome" CaptionHeight="32" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" UseAeroCaptionButtons="False" CornerRadius="0"/>
+        <shell:WindowChrome x:Name="Chrome" CaptionHeight="64" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" UseAeroCaptionButtons="False" CornerRadius="0"/>
     </shell:WindowChrome.WindowChrome>
     <Grid x:Name="Frame">
         <Grid.RowDefinitions>
@@ -17,20 +17,40 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Title bar: name · screen, status pills, window buttons -->
-        <Grid x:Name="TitleBar" Grid.Row="0" Height="32" Background="{DynamicResource Ground}">
-            <Border VerticalAlignment="Bottom" Height="1" Background="{DynamicResource Line}"/>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,1">
-                <Image Source="Assets/tsugi.png" Width="16" Height="16" Margin="0,0,8,0"/>
-                <TextBlock Text="Tsugi" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <TextBlock x:Name="VersionText" FontSize="12" Foreground="{DynamicResource Faint}" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="The version you're running"/>
-                <TextBlock Text="  ·  " FontSize="12" Foreground="{DynamicResource Faint}" VerticalAlignment="Center"/>
-                <TextBlock x:Name="ScreenText" Text="Browse" FontSize="12" Foreground="{DynamicResource Faint}" VerticalAlignment="Center"/>
+        <!-- Top bar: the name, the menu, the search box; window buttons in the corner. The whole bar moves the window. -->
+        <Grid x:Name="TitleBar" Grid.Row="0" Height="64" Background="{DynamicResource Ground}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Grid.ColumnSpan="5" VerticalAlignment="Bottom" Height="1" Background="{DynamicResource Line}"/>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="28,0,32,0">
+                <TextBlock Text="Tsugi" FontFamily="{DynamicResource HeadFont}" FontSize="26" VerticalAlignment="Center"/>
+                <TextBlock Text="継ぎ" FontFamily="{DynamicResource HeadFont}" FontSize="15" Foreground="{DynamicResource Accent}" Margin="9,5,0,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="VersionText" FontSize="11" Foreground="{DynamicResource Faint}" Margin="10,6,0,0" VerticalAlignment="Center" ToolTip="The version you're running"/>
+                <TextBlock x:Name="ScreenText" Visibility="Collapsed"/>
             </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="UpdateBtn" Visibility="Collapsed" Style="{StaticResource Primary}" Height="22" Padding="10,0" Margin="0,0,10,1" FontSize="12"
-                        VerticalAlignment="Center" Click="OnUpdateClick" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
-                <StackPanel x:Name="Pills" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+            <StackPanel x:Name="NavBar" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,24,0" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+            <DockPanel x:Name="SearchBar" Grid.Column="2" VerticalAlignment="Center" MaxWidth="760" HorizontalAlignment="Stretch" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                <Button x:Name="SearchBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Search" Click="OnSearchClick" Margin="10,0,0,0" Height="36" MinWidth="92"/>
+                <Grid>
+                    <TextBox x:Name="SearchBox" Height="36" Padding="38,0,14,0" KeyDown="OnSearchKey" TextChanged="OnSearchTyped" ToolTip="Tags to search on every site (/ to jump here)"/>
+                    <TextBlock Text="&#xE721;" FontFamily="{DynamicResource IconFont}" FontSize="13" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="15,1,0,0" IsHitTestVisible="False"/>
+                    <TextBlock x:Name="SearchHint" Text="Search every site: an artist, a character, tags…" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="39,0,0,0" IsHitTestVisible="False"/>
+                    <Border Style="{StaticResource Keycap}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" IsHitTestVisible="False" Visibility="{Binding Visibility, ElementName=SearchHint}">
+                        <TextBlock Text="/" FontSize="11" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                    </Border>
+                </Grid>
+            </DockPanel>
+            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,8,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                <Button x:Name="UpdateBtn" Visibility="Collapsed" Style="{StaticResource Primary}" Height="28" Padding="12,0" Margin="0,0,10,0" FontSize="12" VerticalAlignment="Center" Click="OnUpdateClick"/>
+                <StackPanel x:Name="Pills" Orientation="Horizontal" VerticalAlignment="Center"/>
+                <Button Style="{StaticResource Icon}" Content="&#xE765;" Click="OnKeysButton" ToolTip="Keyboard shortcuts (K)" Margin="4,0,0,0"/>
+            </StackPanel>
+            <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Top">
                 <Button Style="{StaticResource Caption}" Content="&#xE921;" Click="OnMinimize" ToolTip="Minimise" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
                 <Button x:Name="MaxBtn" Style="{StaticResource Caption}" Content="&#xE922;" Click="OnMaximize" ToolTip="Maximise" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
                 <Button Style="{StaticResource CaptionClose}" Content="&#xE8BB;" Click="OnCloseClick" ToolTip="Close" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
@@ -38,23 +58,7 @@
         </Grid>
 
         <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <!-- Rail -->
-            <Border x:Name="RailBar" Width="64" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
-                <DockPanel>
-                    <Border DockPanel.Dock="Top" Width="40" Height="40" Margin="0,10,0,10" CornerRadius="10" Background="{DynamicResource Grad}">
-                        <Image Source="Assets/tsugi.png" Width="40" Height="40"/>
-                    </Border>
-                    <StackPanel x:Name="RailBottom" DockPanel.Dock="Bottom" Margin="0,0,0,8"/>
-                    <StackPanel x:Name="RailTop"/>
-                </DockPanel>
-            </Border>
-
-            <Grid x:Name="Pages" Grid.Column="1">
+            <Grid x:Name="Pages">
                 <!-- Browse: saved tags on the left, the blended view on the right -->
                 <Grid x:Name="BrowsePage">
                     <Grid.ColumnDefinitions>
@@ -62,101 +66,94 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="Side" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
-                        <DockPanel>
-                            <StackPanel DockPanel.Dock="Top" Margin="12,10,12,6">
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE710;" Click="OnNewCategory" ToolTip="New category"/>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8B5;" Click="OnImportButton" ToolTip="Import searches (Danbooru, Firefox bookmarks, Boorusama)"/>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8C8;" Click="OnFindSimilar" ToolTip="Find similar saved tags"/>
-                                    <TextBlock Text="Saved tags" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Border x:Name="Side" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
+                        <ScrollViewer x:Name="SideScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Margin="22,22,18,16">
+                                <!-- Collections: every saved tag, then the categories (built in code) -->
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE710;" FontSize="13" Width="26" Height="24" Click="OnNewCategory" ToolTip="New category" Margin="0,0,-6,0"/>
+                                    <TextBlock x:Name="CollectionsLabel" Style="{StaticResource Label}" Text="COLLECTIONS"/>
                                 </DockPanel>
-                                <Grid Margin="0,8,0,0">
-                                    <TextBox x:Name="SideSearch" TextChanged="OnSideSearch" Padding="24,0,6,0" ToolTip="Find a saved tag"/>
-                                    <TextBlock Text="&#xE721;" FontFamily="{DynamicResource IconFont}" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="8,1,0,0" IsHitTestVisible="False"/>
-                                    <TextBlock x:Name="SideHint" Text="Find a saved tag" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="27,0,0,0" IsHitTestVisible="False"/>
+                                <StackPanel x:Name="SideTop"/>
+                                <Border x:Name="SideDivider" Height="1" Margin="0,16,0,18"/>
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8B5;" FontSize="13" Width="26" Height="24" Click="OnImportButton" ToolTip="Import searches (Danbooru, Firefox bookmarks, Boorusama)" Margin="0,0,-6,0"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8C8;" FontSize="13" Width="26" Height="24" Click="OnFindSimilar" ToolTip="Find similar saved tags"/>
+                                    <TextBlock x:Name="SavedLabel" Style="{StaticResource Label}" Text="SAVED TAGS"/>
+                                </DockPanel>
+                                <Grid Margin="0,0,0,6">
+                                    <TextBox x:Name="SideSearch" TextChanged="OnSideSearch" Padding="30,0,10,0" ToolTip="Find a saved tag"/>
+                                    <TextBlock Text="&#xE721;" FontFamily="{DynamicResource IconFont}" FontSize="12" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="12,1,0,0" IsHitTestVisible="False"/>
+                                    <TextBlock x:Name="SideHint" Text="Find a saved tag" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="31,0,0,0" IsHitTestVisible="False"/>
                                 </Grid>
-                                <DockPanel Margin="0,6,0,0">
-                                    <Button x:Name="SideSortBtn" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnSideSort" Padding="6,0" FontSize="12" ToolTip="Sort the saved tags"/>
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button x:Name="SideSortBtn" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnSideSort" Padding="6,0" Height="24" FontSize="12" Margin="0,0,-6,0" ToolTip="Sort the saved tags"/>
                                     <TextBlock x:Name="SideCount" Foreground="{DynamicResource Faint}" FontSize="12" VerticalAlignment="Center"/>
                                 </DockPanel>
+                                <StackPanel x:Name="SideList"/>
                             </StackPanel>
-                            <ScrollViewer x:Name="SideScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel x:Name="SideList" Margin="6,0,6,12"/>
-                            </ScrollViewer>
-                        </DockPanel>
+                        </ScrollViewer>
                     </Border>
                     <GridSplitter x:Name="SideSplit" Grid.Column="1" Width="4" Background="Transparent" HorizontalAlignment="Center" VerticalAlignment="Stretch" ResizeBehavior="PreviousAndNext" DragCompleted="OnSideDragged" Cursor="SizeWE"/>
 
                     <Grid Grid.Column="2">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="0"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Search: the box, the main action, then the site strip -->
-                        <Border x:Name="SearchBar" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,10,12,8">
-                            <StackPanel>
-                                <DockPanel>
-                                    <Button x:Name="SaveTagBtn" DockPanel.Dock="Right" Click="OnSaveTag" Margin="8,0,0,0" ToolTip="Save this search, with each site's tags, switched-off sites, filters and sort, as a saved tag">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="&#xE734;" FontFamily="{DynamicResource IconFont}" VerticalAlignment="Center" Margin="0,1,6,0"/>
-                                            <TextBlock x:Name="SaveTagText" Text="Save as tag" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="SearchBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Search" Click="OnSearchClick" Margin="8,0,0,0" MinWidth="90"/>
-                                    <Grid>
-                                        <TextBox x:Name="SearchBox" Padding="26,0,6,0" KeyDown="OnSearchKey" TextChanged="OnSearchTyped" ToolTip="Tags to search on every site (/ to jump here)"/>
-                                        <TextBlock Text="&#xE721;" FontFamily="{DynamicResource IconFont}" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="9,1,0,0" IsHitTestVisible="False"/>
-                                        <TextBlock x:Name="SearchHint" Text="Search every site: an artist, a character, tags…   /" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="29,0,0,0" IsHitTestVisible="False"/>
-                                    </Grid>
-                                </DockPanel>
-                                <WrapPanel x:Name="SiteStrip" Margin="0,8,0,0"/>
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Summary line: filters, sorts, view, size -->
-                        <Border x:Name="SummaryBar" Grid.Row="1" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,6">
+                        <!-- The view's name and size, Save as tag; each site's tags; then filters, sort and the view switch -->
+                        <StackPanel x:Name="ResultsHead" Margin="28,20,28,0">
                             <DockPanel>
-                                <Slider x:Name="SizeSlider" DockPanel.Dock="Right" Width="110" Minimum="80" Maximum="900" VerticalAlignment="Center" Margin="8,0,0,0"
-                                        ValueChanged="OnSizeSlider" ToolTip="Tile size (+ and −, or Ctrl + mouse wheel)" IsTabStop="False"/>
-                                <Border Style="{StaticResource Track}" DockPanel.Dock="Right" VerticalAlignment="Top">
+                                <Button x:Name="SaveTagBtn" DockPanel.Dock="Right" Style="{StaticResource Outline}" Click="OnSaveTag" VerticalAlignment="Center" Margin="12,0,0,0" ToolTip="Save this search, with each site's tags, switched-off sites, filters and sort, as a saved tag">
                                     <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="LayMasonry" Style="{StaticResource Seg}" Content="Masonry" Checked="OnLayout" ToolTip="Columns of pictures in their own shapes"/>
-                                        <RadioButton x:Name="LayGrid" Style="{StaticResource Seg}" Content="Grid" Checked="OnLayout" ToolTip="Equal cells, each picture whole"/>
-                                        <RadioButton x:Name="LayList" Style="{StaticResource Seg}" Content="List" Checked="OnLayout" ToolTip="Rows with every detail; click a column to sort"/>
+                                        <TextBlock Text="&#xE734;" FontFamily="{DynamicResource IconFont}" FontSize="12" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                                        <TextBlock x:Name="SaveTagText" Text="Save as tag" VerticalAlignment="Center"/>
                                     </StackPanel>
-                                </Border>
-                                <Button x:Name="QueueAllBtn" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnQueueAll" Margin="4,0,0,0" VerticalAlignment="Top" ToolTip="Add every result of this view (including ones not loaded yet) to a download queue">
+                                </Button>
+                                <TextBlock x:Name="ViewTitle" FontFamily="{DynamicResource HeadFont}" FontSize="{DynamicResource PageTitleSize}" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" Margin="0,0,14,0" MaxWidth="640"/>
+                                <TextBlock x:Name="ViewMeta" Foreground="{DynamicResource Sec}" VerticalAlignment="Bottom" Margin="0,0,0,7" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <WrapPanel x:Name="SiteStrip" Margin="0,12,0,0"/>
+                            <Border x:Name="SearchLine" Height="1" Background="{DynamicResource Line}" Margin="0,6,0,0"/>
+                            <DockPanel x:Name="SummaryBar" Margin="0,10,0,10">
+                                <Slider x:Name="SizeSlider" DockPanel.Dock="Right" Width="96" Minimum="80" Maximum="900" VerticalAlignment="Center" Margin="14,0,0,0"
+                                        ValueChanged="OnSizeSlider" ToolTip="Tile size (+ and −, or Ctrl + mouse wheel)" IsTabStop="False"/>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <RadioButton x:Name="LayMasonry" Style="{StaticResource Tab}" Content="Masonry" Checked="OnLayout" ToolTip="Columns of pictures in their own shapes" Margin="0,0,16,0"/>
+                                    <RadioButton x:Name="LayGrid" Style="{StaticResource Tab}" Content="Grid" Checked="OnLayout" ToolTip="Equal cells, each picture whole" Margin="0,0,16,0"/>
+                                    <RadioButton x:Name="LayList" Style="{StaticResource Tab}" Content="List" Checked="OnLayout" ToolTip="Rows with every detail; click a column to sort" Margin="0"/>
+                                </StackPanel>
+                                <Button x:Name="QueueAllBtn" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnQueueAll" Margin="0,0,14,0" VerticalAlignment="Center" ToolTip="Add every result of this view (including ones not loaded yet) to a download queue">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#xE896;" FontFamily="{DynamicResource IconFont}" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                                        <TextBlock Text="&#xE896;" FontFamily="{DynamicResource IconFont}" FontSize="12" VerticalAlignment="Center" Margin="0,1,7,0"/>
                                         <TextBlock Text="Queue all…" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
-                                <Button x:Name="FiltersBtn" DockPanel.Dock="Left" Click="OnFiltersButton" VerticalAlignment="Top" ToolTip="Filter: ratings, sizes, file types, dates, scores, sites, tags…">
+                                <Button x:Name="FiltersBtn" DockPanel.Dock="Left" Style="{StaticResource Ghost}" Click="OnFiltersButton" Padding="0,0,10,0" VerticalAlignment="Center" ToolTip="Filter: ratings, sizes, file types, dates, scores, sites, tags…">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#xE71C;" FontFamily="{DynamicResource IconFont}" VerticalAlignment="Center" Margin="0,1,6,0"/>
-                                        <TextBlock x:Name="FiltersText" Text="Filters" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Filter: " VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="FiltersText" Text="none" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
-                                <Button x:Name="SortBtn" DockPanel.Dock="Left" Click="OnSortButton" Margin="6,0,0,0" VerticalAlignment="Top" ToolTip="Sort: stack as many as you like (first by, then by)">
+                                <Button x:Name="SortBtn" DockPanel.Dock="Left" Style="{StaticResource Ghost}" Click="OnSortButton" Padding="10,0" VerticalAlignment="Center" ToolTip="Sort: stack as many as you like (first by, then by)">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="Sort: " Foreground="{DynamicResource Sec}" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="SortText" Text="Newest" VerticalAlignment="Center"/>
-                                        <TextBlock Text="&#xE70D;" FontFamily="{DynamicResource IconFont}" FontSize="10" VerticalAlignment="Center" Margin="6,2,0,0"/>
+                                        <TextBlock Text="Sort: " VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="SortText" Text="Newest" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="&#xE70D;" FontFamily="{DynamicResource IconFont}" FontSize="9" VerticalAlignment="Center" Margin="6,2,0,0"/>
                                     </StackPanel>
                                 </Button>
-                                <Button x:Name="PresetBtn" DockPanel.Dock="Left" Style="{StaticResource Ghost}" Content="Presets" Click="OnPresets" Margin="4,0,0,0" VerticalAlignment="Top" ToolTip="Saved filter and sort sets"/>
+                                <Button x:Name="PresetBtn" DockPanel.Dock="Left" Style="{StaticResource Ghost}" Content="Presets" Click="OnPresets" Padding="10,0" VerticalAlignment="Center" ToolTip="Saved filter and sort sets"/>
                                 <WrapPanel x:Name="Chips" Orientation="Horizontal" Margin="8,0,8,0" VerticalAlignment="Center"/>
                             </DockPanel>
-                        </Border>
+                        </StackPanel>
 
                         <!-- what was left out of the sort, rate limits, live-only notes; and the tick bar -->
                         <StackPanel Grid.Row="2">
-                        <Border x:Name="TickHost" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,6"/>
-                        <Border x:Name="NoteBar" Visibility="Collapsed" Background="{DynamicResource BannerFill}" BorderBrush="{DynamicResource BannerLine}" BorderThickness="0,0,0,1" Padding="12,6">
+                        <Border x:Name="TickHost" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,1" Padding="28,6"/>
+                        <Border x:Name="NoteBar" Visibility="Collapsed" Background="{DynamicResource BannerFill}" BorderBrush="{DynamicResource BannerLine}" BorderThickness="0,1,0,1" Padding="28,7">
                             <DockPanel>
                                 <TextBlock Text="&#xE946;" FontFamily="{DynamicResource IconFont}" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,1,8,0"/>
                                 <TextBlock x:Name="NoteText" TextWrapping="Wrap" VerticalAlignment="Center"/>
@@ -164,7 +161,7 @@
                         </Border>
                         </StackPanel>
 
-                        <Grid x:Name="Work" Grid.Row="3" Background="{DynamicResource Ground}">
+                        <Grid x:Name="Work" Grid.Row="3" Background="{DynamicResource Ground}" Margin="16,0,0,0">
                             <local:PostGrid x:Name="View"/>
                             <ScrollBar x:Name="Scroll" HorizontalAlignment="Right" Orientation="Vertical" Margin="0,2,2,2" ValueChanged="OnScrollBar"/>
                             <StackPanel x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
@@ -198,7 +195,7 @@
                             <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Clear" Click="OnLogClear"/>
                             <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Copy" Click="OnLogCopy"/>
                             <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Open logs folder" Click="OnLogsFolder"/>
-                            <TextBlock Text="Log" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Text="Log" FontFamily="{DynamicResource HeadFont}" FontSize="16" VerticalAlignment="Center"/>
                         </DockPanel>
                         <TextBox x:Name="LogBox" IsReadOnly="True" Height="Auto" VerticalContentAlignment="Top" FontFamily="{DynamicResource MonoFont}" FontSize="12"
                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" TextWrapping="Wrap" Padding="6,4"/>
@@ -209,20 +206,20 @@
             </Grid>
         </Grid>
 
-        <!-- Status bar -->
-        <Border x:Name="StatusBar" Grid.Row="2" Height="36" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,0">
+        <!-- Status bar: what's running, with its bar, percentage and times -->
+        <Border x:Name="StatusBar" Grid.Row="2" Height="44" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="28,0,20,0">
             <DockPanel>
-                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Log" Click="OnLogButton" Margin="8,0,0,0" Height="26"/>
-                <Button x:Name="StopBtn" DockPanel.Dock="Right" Content="Stop" Click="OnStopJob" Height="26" Visibility="Collapsed" Margin="8,0,0,0"/>
-                <Button x:Name="PauseBtn" DockPanel.Dock="Right" Content="Pause" Click="OnPauseJob" Height="26" Visibility="Collapsed" Margin="8,0,0,0"/>
-                <TextBlock x:Name="CountText" DockPanel.Dock="Right" Foreground="{DynamicResource Sec}" VerticalAlignment="Center" Margin="12,0,4,0" Typography.NumeralAlignment="Tabular"/>
-                <TextBlock x:Name="QueueText" DockPanel.Dock="Right" Foreground="{DynamicResource Sec}" VerticalAlignment="Center" Margin="12,0,8,0"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Log" Click="OnLogButton" Margin="8,0,0,0" Height="28" Padding="10,0"/>
+                <Button x:Name="StopBtn" DockPanel.Dock="Right" Style="{StaticResource Outline}" Content="Stop" Click="OnStopJob" Height="28" Visibility="Collapsed" Margin="8,0,0,0"/>
+                <Button x:Name="PauseBtn" DockPanel.Dock="Right" Style="{StaticResource Outline}" Content="Pause" Click="OnPauseJob" Height="28" Visibility="Collapsed" Margin="8,0,0,0"/>
+                <TextBlock x:Name="CountText" DockPanel.Dock="Right" Foreground="{DynamicResource Sec}" VerticalAlignment="Center" Margin="16,0,4,0" Typography.NumeralAlignment="Tabular"/>
+                <TextBlock x:Name="QueueText" DockPanel.Dock="Right" Foreground="{DynamicResource Sec}" VerticalAlignment="Center" Margin="16,0,8,0"/>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="JobName" FontWeight="SemiBold" Text="Ready" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="JobDetail" Foreground="{DynamicResource Sec}" Text="Nothing running" Margin="10,0,0,0" MaxWidth="420" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                    <ProgressBar x:Name="JobBar" Width="160" Maximum="1" Margin="14,0,8,0" Visibility="Collapsed" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="JobName" Text="Ready" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="JobDetail" Foreground="{DynamicResource Sec}" Text="Nothing running" Margin="12,0,0,0" MaxWidth="420" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    <ProgressBar x:Name="JobBar" Width="240" Maximum="1" Margin="16,0,12,0" Visibility="Collapsed" VerticalAlignment="Center"/>
                     <TextBlock x:Name="JobPct" Foreground="{DynamicResource Text}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
-                    <TextBlock x:Name="JobTimes" Foreground="{DynamicResource Sec}" Margin="10,0,0,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                    <TextBlock x:Name="JobTimes" Foreground="{DynamicResource Sec}" Margin="12,0,0,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -234,7 +231,7 @@
                 <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.5"/></Border.Effect>
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
-                        <TextBlock Text="Keyboard shortcuts" FontSize="{DynamicResource TitleSize}" FontWeight="Bold"/>
+                        <TextBlock Text="Keyboard shortcuts" FontFamily="{DynamicResource HeadFont}" FontSize="20"/>
                         <TextBlock Text="K or Esc closes" FontSize="{DynamicResource CaptionSize}" Foreground="{DynamicResource Faint}" Margin="12,0,0,0" VerticalAlignment="Bottom"/>
                     </StackPanel>
                     <ScrollViewer x:Name="KeysScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

@@ -13,10 +13,11 @@ public sealed class Theme
 {
     [JsonPropertyName("version")] public int Version { get; set; } = 1;
     [JsonPropertyName("name")] public string Name { get; set; } = "Default";
-    [JsonPropertyName("background")] public Dictionary<string, string> Background { get; set; } = new(Looks.Backgrounds["obsidian"].Colours);
+    [JsonPropertyName("background")] public Dictionary<string, string> Background { get; set; } = new(Looks.Backgrounds["kintsugi"].Colours);
     [JsonPropertyName("states")] public Dictionary<string, string> States { get; set; } = new(Looks.DefaultStates);
     [JsonPropertyName("accent")] public AccentPart Accent { get; set; } = new();
     [JsonPropertyName("font")] public FontPart Font { get; set; } = new();
+    [JsonPropertyName("heading")] public HeadingPart Heading { get; set; } = new();
     [JsonPropertyName("corners")] public CornersPart Corners { get; set; } = new();
     [JsonPropertyName("density")] public DensityPart Density { get; set; } = new();
     [JsonPropertyName("buttons")] public ButtonsPart Buttons { get; set; } = new();
@@ -25,13 +26,15 @@ public sealed class Theme
 
     public sealed class AccentPart
     {
-        [JsonPropertyName("stops")] public List<string> Stops { get; set; } = new(Looks.TsugiAccent);
-        [JsonPropertyName("angle")] public double Angle { get; set; } = 135;
+        [JsonPropertyName("stops")] public List<string> Stops { get; set; } = new(Looks.GoldAccent);
+        [JsonPropertyName("angle")] public double Angle { get; set; } = 90;
         [JsonPropertyName("onAccent")] public string OnAccent { get; set; } = "auto";
     }
     public sealed class FontPart { [JsonPropertyName("family")] public string Family { get; set; } = "Inter"; [JsonPropertyName("size")] public double Size { get; set; } = 13; }
-    public sealed class CornersPart { [JsonPropertyName("control")] public double Control { get; set; } = 6; [JsonPropertyName("panel")] public double Panel { get; set; } = 10; }
-    public sealed class DensityPart { [JsonPropertyName("control")] public double Control { get; set; } = 28; [JsonPropertyName("row")] public double Row { get; set; } = 24; }
+    /// <summary>The font for titles and section names (Tsugi's own part of the look; other apps ignore it).</summary>
+    public sealed class HeadingPart { [JsonPropertyName("family")] public string Family { get; set; } = Looks.SerifHeading; }
+    public sealed class CornersPart { [JsonPropertyName("control")] public double Control { get; set; } = 16; [JsonPropertyName("panel")] public double Panel { get; set; } = 10; }
+    public sealed class DensityPart { [JsonPropertyName("control")] public double Control { get; set; } = 32; [JsonPropertyName("row")] public double Row { get; set; } = 28; }
     public sealed class ButtonsPart { [JsonPropertyName("style")] public string Style { get; set; } = "flat"; }
     public sealed class OutlinePart { [JsonPropertyName("colour")] public string Colour { get; set; } = ""; [JsonPropertyName("width")] public double Width { get; set; } = 2; }
     public sealed class HighlightPart { [JsonPropertyName("colour")] public string Colour { get; set; } = ""; }
@@ -50,9 +53,10 @@ public sealed class Theme
         Accent.Angle = double.IsFinite(Accent.Angle) ? ((Accent.Angle % 360) + 360) % 360 : 90;
         if (Accent.OnAccent is not ("auto" or "dark" or "light")) Accent.OnAccent = "auto";
         Font ??= new(); if (string.IsNullOrWhiteSpace(Font.Family)) Font.Family = "Inter";
+        Heading ??= new(); if (string.IsNullOrWhiteSpace(Heading.Family)) Heading.Family = Looks.SerifHeading;
         Font.Size = Math.Clamp(Font.Size is > 0 ? Font.Size : 13, 11, 16);
-        Corners ??= new(); Corners.Control = Math.Clamp(Corners.Control, 0, 16); Corners.Panel = Math.Clamp(Corners.Panel, 0, 24);
-        Density ??= new(); Density.Control = Math.Clamp(Density.Control is > 0 ? Density.Control : 28, 24, 44); Density.Row = Math.Clamp(Density.Row is > 0 ? Density.Row : 24, 20, 40);
+        Corners ??= new(); Corners.Control = Math.Clamp(Corners.Control, 0, 20); Corners.Panel = Math.Clamp(Corners.Panel, 0, 24);
+        Density ??= new(); Density.Control = Math.Clamp(Density.Control is > 0 ? Density.Control : 32, 24, 44); Density.Row = Math.Clamp(Density.Row is > 0 ? Density.Row : 28, 20, 40);
         Buttons ??= new(); if (Buttons.Style is not ("flat" or "glow")) Buttons.Style = "flat";
         Outline ??= new(); if (Outline.Colour.Length > 0 && !Looks.IsColour(Outline.Colour)) Outline.Colour = ""; Outline.Width = Math.Clamp(Outline.Width is > 0 ? Outline.Width : 2, 1, 4);
         Highlight ??= new(); if (Highlight.Colour.Length > 0 && !Looks.IsColour(Highlight.Colour)) Highlight.Colour = "";
@@ -71,6 +75,14 @@ public static class Looks
 
     public static readonly Dictionary<string, Bg> Backgrounds = new()
     {
+        // Tsugi's own grounds, one for each of its themes: warm or tinted near-black, the status bar a step darker
+        ["kintsugi"] = B("Kintsugi charcoal", "#12100e", "#0e0c0a", "#171512", "#201d19", "#2a2621", "#0c0b09", "#2a251e", "#3a3329", "#ece6dc", "#aaa196", "#8c8378", "#090807"),
+        ["sakura"] = B("Plum", "#140f13", "#0f0b0e", "#1a1418", "#241c21", "#2f252b", "#0e0a0d", "#2e2329", "#3f3038", "#f3e8ee", "#b6a2ad", "#978590", "#0a0709"),
+        ["jade"] = B("Pine", "#0e1210", "#0a0d0b", "#131815", "#1b221e", "#242d27", "#090c0a", "#232b26", "#313b34", "#e7efe9", "#9fb0a5", "#829389", "#070908"),
+        ["moonlight"] = B("Night", "#0f1115", "#0b0d10", "#14171c", "#1c2027", "#262b33", "#0a0c0f", "#242830", "#323844", "#e8ecf2", "#a2abb9", "#858e9c", "#08090b"),
+        ["vermilion"] = B("Ember", "#130f0e", "#0e0b0a", "#191412", "#231c19", "#2e2521", "#0d0a09", "#2c231f", "#3c302b", "#f1e8e4", "#b3a39c", "#94847d", "#090706"),
+        ["wisteria"] = B("Dusk", "#111016", "#0c0b10", "#16151c", "#1f1d27", "#292633", "#0b0a0f", "#272430", "#353142", "#ece9f4", "#aba5bb", "#8d879e", "#08070b"),
+        ["ash"] = B("Ash", "#101010", "#0b0b0b", "#151515", "#1e1e1e", "#282828", "#0a0a0a", "#262626", "#343434", "#ececea", "#a8a8a8", "#8a8a8a", "#080808"),
         ["obsidian"] = B("Obsidian", "#0a0a0b", "#060607", "#111113", "#19191c", "#232327", "#070708", "#212125", "#2e2e33", "#ececee", "#a0a0a7", "#7d7d84", "#040405"),
         ["carbon"] = B("Carbon", "#0e0f10", "#0a0b0c", "#151618", "#1d1f22", "#27292d", "#0a0b0c", "#25272b", "#33363b", "#eaecee", "#9fa4aa", "#7d8188", "#070808"),
         ["graphite"] = B("Graphite", "#111214", "#0d0e10", "#18191c", "#202226", "#2a2c31", "#0d0e10", "#2a2c31", "#383b42", "#e8eaed", "#9aa0a8", "#80858d", "#0a0b0c"),
@@ -102,12 +114,37 @@ public static class Looks
     public static readonly (string key, string label)[] StateLabels = { ("ok", "Success"), ("warn", "Warning"), ("danger", "Danger") };
     public static readonly Dictionary<string, string> DefaultStates = new() { ["ok"] = "#52d39a", ["warn"] = "#f2b64c", ["danger"] = "#f0616d" };
 
-    /// <summary>Tsugi's own accent, the colours of its icon (no other app of the owner's uses them).</summary>
+    /// <summary>The first Tsugi accent, the colours of its icon: the Sakura theme keeps them.</summary>
     public static readonly string[] TsugiAccent = { "#ff8fb0", "#b38cff" };
+    /// <summary>Kintsugi gold, the default.</summary>
+    public static readonly string[] GoldAccent = { "#d6ae62" };
+    public const string SerifHeading = "Shippori Mincho Medium";
+
+    public sealed record Preset(string Id, string Name, string Blurb, string Background, string[] Accent);
+
+    /// <summary>Tsugi's built-in themes: the Kintsugi look in different colours. The owner's own are kept beside them.</summary>
+    public static readonly Preset[] Presets =
+    {
+        new("gold", "Gold", "Warm charcoal with gold seams", "kintsugi", GoldAccent),
+        new("sakura", "Sakura", "Plum with the first Tsugi pink", "sakura", TsugiAccent),
+        new("jade", "Jade", "Pine green", "jade", new[] { "#86c99b" }),
+        new("moonlight", "Moonlight", "Cool night blue", "moonlight", new[] { "#a9c4ec" }),
+        new("vermilion", "Vermilion", "Ember red, like a shrine gate", "vermilion", new[] { "#ea7a5f" }),
+        new("wisteria", "Wisteria", "Dusky violet", "wisteria", new[] { "#b9a5f2" }),
+        new("ash", "Ash", "Plain greys, nothing tinted", "ash", new[] { "#d8d2c6" }),
+    };
+
+    public static Theme FromPreset(Preset p)
+    {
+        var t = new Theme { Name = p.Name, Background = new(Backgrounds[p.Background].Colours) };
+        t.Accent.Stops = new(p.Accent);
+        t.Accent.Angle = 90;
+        return t;
+    }
 
     public static readonly (string name, string[] stops)[] Accents =
     {
-        ("Sakura → Violet (Tsugi)", TsugiAccent), ("Amber → Vermilion", new[] { "#ffc24b", "#ff5a36" }), ("Lime → Teal", new[] { "#b6f05a", "#2fd6b4" }), ("Violet → Blue", new[] { "#a497ff", "#74a0ff" }), ("Violet → Pink", new[] { "#b08cff", "#ff7ab6" }),
+        ("Gold", GoldAccent), ("Sakura → Violet", TsugiAccent), ("Sakura", new[] { "#f29ab8" }), ("Jade", new[] { "#86c99b" }), ("Moonlight", new[] { "#a9c4ec" }), ("Vermilion", new[] { "#ea7a5f" }), ("Wisteria", new[] { "#b9a5f2" }), ("Ash", new[] { "#d8d2c6" }), ("Amber → Vermilion", new[] { "#ffc24b", "#ff5a36" }), ("Lime → Teal", new[] { "#b6f05a", "#2fd6b4" }), ("Violet → Blue", new[] { "#a497ff", "#74a0ff" }), ("Violet → Pink", new[] { "#b08cff", "#ff7ab6" }),
         ("Teal → Violet", new[] { "#2fe0c0", "#9b86ff" }), ("Blue → Cyan", new[] { "#6b98ff", "#3fd3f0" }), ("Aqua → Lime", new[] { "#3fe0e0", "#b6f05a" }),
         ("Mint → Sky", new[] { "#7ef0b6", "#7cc4ff" }), ("Amber → Pink", new[] { "#ffb547", "#ff6f91" }), ("Coral → Orange", new[] { "#ff7a6b", "#ffb04d" }),
         ("Sunset", new[] { "#ffb347", "#ff6a88", "#b47cff" }), ("Rose → Peach", new[] { "#ff8fb1", "#ffc59b" }), ("Gold → Lime", new[] { "#ffd25e", "#b6f05a" }),
@@ -117,9 +154,11 @@ public static class Looks
     };
 
     public static readonly (string name, double control, double panel)[] CornerPresets =
-        { ("Square", 2, 3), ("Sharp", 4, 6), ("Standard", 6, 10), ("Soft", 8, 14), ("Round", 12, 18) };
+        { ("Square", 2, 3), ("Sharp", 4, 6), ("Standard", 6, 10), ("Soft", 8, 14), ("Round", 12, 18), ("Pill", 16, 10) };
     public static readonly (string name, double control, double row)[] DensityPresets =
         { ("Compact", 28, 24), ("Comfortable", 32, 28), ("Roomy", 36, 32) };
+    /// <summary>Fonts for titles: the bundled serif, or any body font.</summary>
+    public static readonly string[] HeadingFonts = { SerifHeading, "Same as the text" };
     public static readonly double[] TextSizes = { 12, 13, 14, 15 };
 
     /// <summary>The fonts in the app (folder, family). JetBrains Mono is the monospace one.</summary>
@@ -129,7 +168,7 @@ public static class Looks
         ("lexend", "Lexend"), ("ibm-plex-sans", "IBM Plex Sans"), ("atkinson-hyperlegible-next", "Atkinson Hyperlegible Next"), ("ubuntu", "Ubuntu"),
         ("plus-jakarta-sans", "Plus Jakarta Sans"), ("dm-sans", "DM Sans"), ("work-sans", "Work Sans"), ("public-sans", "Public Sans"),
         ("nunito-sans", "Nunito Sans"), ("sora", "Sora"), ("space-grotesk", "Space Grotesk"), ("outfit", "Outfit"), ("red-hat-text", "Red Hat Text"),
-        ("albert-sans", "Albert Sans"), ("jetbrains-mono", "JetBrains Mono"),
+        ("albert-sans", "Albert Sans"), ("jetbrains-mono", "JetBrains Mono"), ("shippori-mincho", SerifHeading),
     };
     public static readonly string[] SystemFonts = { "Segoe UI", "Segoe UI Variable Text", "Satoshi", "Bahnschrift", "Aptos", "Calibri" };
 
@@ -268,6 +307,8 @@ public static class Looks
         r["CaptionSize"] = t.Font.Size - 1;
         r["TitleSize"] = t.Font.Size + 2;
         r["AppFont"] = FontFor(t.Font.Family);
+        r["HeadFont"] = t.Heading.Family == "Same as the text" ? FontFor(t.Font.Family) : FontFor(t.Heading.Family);
+        r["PageTitleSize"] = t.Font.Size + 21;
         r["PrimaryEffect"] = t.Buttons.Style == "glow" ? Frozen(new DropShadowEffect { Color = acc, BlurRadius = 16, ShadowDepth = 0, Opacity = 0.55 }) : null;
         _ = ground;
         Changed?.Invoke();
@@ -279,9 +320,9 @@ public static class Looks
 
     public sealed class Store
     {
-        public Theme Current { get; set; } = new();
+        public Theme Current { get; set; } = new() { Name = "Gold" };
         /// <summary>The saved theme in use, when the look still matches it (or was edited from it).</summary>
-        public string Active { get; set; } = "Default";
+        public string Active { get; set; } = "Gold";
         public List<Theme> Saved { get; set; } = new();
     }
 
@@ -296,9 +337,9 @@ public static class Looks
             {
                 var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(StoreFile), Json) ?? new Store();
                 s.Current = (s.Current ?? new Theme()).Clean();
-                // the look as it came, before Tsugi had its own accent: it moves to the new default
-                if (s.Current.Accent.Stops.SequenceEqual(new[] { "#b6f05a", "#2fd6b4" }, StringComparer.OrdinalIgnoreCase) && (s.Active is "Default" or ""))
-                { s.Current.Accent.Stops = new(TsugiAccent); s.Current.Accent.Angle = 135; }
+                // the first look (Obsidian, suite shapes) moves to the Kintsugi look; a theme the owner saved stays as it is
+                if (s.Active is "Default" or "" && s.Current.Background.GetValueOrDefault("ground") == Backgrounds["obsidian"].Colours["ground"])
+                { s.Current = new Theme { Name = "Gold" }.Clean(); s.Active = "Gold"; }
                 s.Saved = (s.Saved ?? new()).Select(x => x.Clean()).ToList();
                 return s;
             }
