@@ -23,13 +23,12 @@ public static class Ui
         var card = new Border
         {
             Child = content, Width = width, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1),
-            CornerRadius = (CornerRadius)Application.Current.Resources["Rp"], Padding = new Thickness(14, 12, 14, 14), Margin = new Thickness(10, 4, 10, 14),
-            Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.45 },
+            CornerRadius = (CornerRadius)Application.Current.Resources["Rp"], Padding = new Thickness(16, 14, 16, 16), Margin = new Thickness(0, 4, 0, 0),
         };
         TextElement.SetForeground(card, R("Text"));
         TextElement.SetFontFamily(card, (FontFamily)Application.Current.Resources["AppFont"]);
         TextElement.SetFontSize(card, (double)Application.Current.Resources["BaseSize"]);
-        var p = new Popup { Child = card, PlacementTarget = anchor, Placement = place, StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade, Focusable = true };
+        var p = new Popup { Child = card, PlacementTarget = anchor, Placement = place, StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.None, Focusable = true };
         card.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) { p.IsOpen = false; e.Handled = true; } };
         return p;
     }
@@ -173,5 +172,53 @@ public static class Ui
             m.PlacementTarget = b; m.Placement = PlacementMode.Bottom; m.IsOpen = true;
         };
         return b;
+    }
+
+    /// <summary>A list that only builds the rows on screen (saved tags, queue items, history): fast with thousands of rows.</summary>
+    public static VList List<T>(IEnumerable<T> items, Func<T, FrameworkElement> build)
+    {
+        var l = new VList();
+        l.Set(items, build);
+        return l;
+    }
+}
+
+/// <summary>A scrolling list that makes rows only as they come on screen and reuses them as you scroll.</summary>
+public sealed class VList : ItemsControl
+{
+    public sealed record Row(object Item, Func<object, FrameworkElement> Build);
+
+    public VList()
+    {
+        Focusable = false;
+        VirtualizingPanel.SetIsVirtualizing(this, true);
+        VirtualizingPanel.SetVirtualizationMode(this, VirtualizationMode.Recycling);
+        VirtualizingPanel.SetScrollUnit(this, ScrollUnit.Pixel);
+        ScrollViewer.SetCanContentScroll(this, true);
+        ScrollViewer.SetHorizontalScrollBarVisibility(this, ScrollBarVisibility.Disabled);
+        ItemsPanel = new ItemsPanelTemplate(new FrameworkElementFactory(typeof(VirtualizingStackPanel)));
+        var sv = new FrameworkElementFactory(typeof(ScrollViewer));
+        sv.SetValue(ScrollViewer.FocusableProperty, false);
+        sv.SetValue(ScrollViewer.CanContentScrollProperty, true);
+        sv.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
+        sv.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Auto);
+        sv.AppendChild(new FrameworkElementFactory(typeof(ItemsPresenter)));
+        Template = new ControlTemplate(typeof(VList)) { VisualTree = sv };
+        ItemTemplate = new DataTemplate { VisualTree = new FrameworkElementFactory(typeof(LazyRow)) };
+    }
+
+    public void Set<T>(IEnumerable<T> items, Func<T, FrameworkElement> build) =>
+        ItemsSource = items.Select(x => new Row(x!, o => build((T)o))).ToList();
+
+    public ScrollViewer? Scroller => VisualTreeHelper.GetChildrenCount(this) > 0 ? VisualTreeHelper.GetChild(this, 0) as ScrollViewer : null;
+}
+
+/// <summary>One row of a <see cref="VList"/>: builds its content from the row it's given (again when reused).</summary>
+public sealed class LazyRow : ContentControl
+{
+    public LazyRow()
+    {
+        Focusable = false;
+        DataContextChanged += (_, _) => Content = DataContext is VList.Row r ? r.Build(r.Item) : null;
     }
 }

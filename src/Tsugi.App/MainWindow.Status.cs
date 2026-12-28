@@ -81,6 +81,7 @@ public partial class MainWindow
 
     /// <summary>One pill per kind of background work, so it's visible on every screen.</summary>
     private int _pillTicks;
+    private bool _pillCounting;
 
     private void UpdatePills()
     {
@@ -101,7 +102,11 @@ public partial class MainWindow
             ((TextBlock)sp.Children[3]).Text = job.SizeKnown ? $"{job.Fraction * 100:0}%" : "";
             pill.Tag = key;
         }
-        if (++_pillTicks % 10 == 1) SetRailBadge("Queues", _db.Queues().Sum(q => Math.Max(0, q.Count - q.Done - q.Skipped)));
+        if (++_pillTicks % 10 == 1 && !_pillCounting)
+        {
+            _pillCounting = true;
+            Task.Run(() => _db.Queues().Sum(q => Math.Max(0, q.Count - q.Done - q.Skipped))).ContinueWith(t => { _pillCounting = false; if (t.Exception is null) SetRailBadge("Queues", t.Result); }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
     }
 
     private Border MakePill()
@@ -176,8 +181,10 @@ public partial class MainWindow
     {
         ("Anywhere", new[]
         {
-            ("K", "Open or close this list"), ("/  ·  Ctrl+F", "Search (the search box)"), ("F  ·  F11", "Full screen"), ("H", "Hide the bars, so only the pictures show (in the viewer: its panel)"),
-            ("L", "Open or close the log"), ("M", "Show or hide the rail"), ("B", "Show or hide the saved tags list"), ("S", "Settings"), ("Esc  ·  mouse back", "Close or leave, innermost first; then clear the ticks"),
+            ("K", "Open or close this list"), ("/  ·  Ctrl+F", "Search (the search box)"), ("↑ ↓  ·  Enter", "Choose a suggestion"), ("F  ·  F11", "Full screen"), ("H", "Hide the bars (in the viewer: its panel)"),
+            ("L", "Open or close the log"), ("M", "Show or hide the menu"), ("B", "Show or hide the saved tags"), ("S", "Settings"),
+            ("Alt+←  ·  Backspace  ·  mouse back", "Back"), ("Alt+→  ·  mouse forward", "Forward"), ("Esc", "Close what's on top; then clear the ticks"),
+            ("Ctrl+T", "New tab"), ("Ctrl+W", "Close the tab"), ("Ctrl+Tab", "Next tab"), ("Middle-click  ·  Ctrl+click", "Open a tag, saved tag or set in a new tab"),
         }),
         ("The grid", new[]
         {
@@ -189,9 +196,9 @@ public partial class MainWindow
         {
             ("← →  ·  Page Up/Down", "Previous / next"), ("↑ ↓  ·  + −  ·  wheel", "Zoom (↑ ↓ is the volume for videos)"), ("0  ·  1  ·  double-click", "Fit / actual size"),
             ("D", "Download (Save As)"), ("Q", "Add to a queue"), ("V", "Favourite"), ("N", "Notes over the picture on or off"), ("H", "Side panel"), ("Space", "Play or pause a video"),
-            ("Shift+←  ·  Shift+→", "5 seconds back / on"), ("Esc  ·  Backspace  ·  mouse back", "Back to the grid"),
+            ("Shift+←  ·  Shift+→", "5 seconds back / on"), ("Esc  ·  mouse back", "Back to the grid"), ("Shift+click a tag", "Add it to this search"),
         }),
-        ("Dialogs", new[] { ("Enter", "Confirm"), ("Esc", "Cancel") }),
+        ("Dialogs and the queue picker", new[] { ("Enter", "Confirm (in the queue picker: add, or make the queue you typed)"), ("↑ ↓", "Choose"), ("Esc", "Cancel") }),
     };
 
     private void BuildKeys()
@@ -199,11 +206,12 @@ public partial class MainWindow
         KeysPanel.Children.Clear();
         foreach (var (group, rows) in KeyList)
         {
-            KeysPanel.Children.Add(new TextBlock { Text = group, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ui.R("Sec"), Margin = new Thickness(0, 8, 0, 4), Width = 340 });
+            var head = Ui.Label(group); head.Margin = new Thickness(0, 12, 0, 6); head.Width = KeyColW - 24;
+            KeysPanel.Children.Add(head);
             foreach (var (keys, does) in rows)
             {
-                var row = new DockPanel { Width = 340, Margin = new Thickness(0, 2, 12, 2) };
-                var wrap = new WrapPanel { Width = 170 };
+                var row = new DockPanel { Width = KeyColW - 24, Margin = new Thickness(0, 2, 24, 2) };
+                var wrap = new WrapPanel { Width = 150 };
                 foreach (var part in keys.Split("  ·  ", StringSplitOptions.RemoveEmptyEntries))
                 {
                     var cap = new Border { Style = Ui.S("Keycap"), Margin = new Thickness(0, 1, 4, 1), HorizontalAlignment = HorizontalAlignment.Left };
@@ -218,18 +226,18 @@ public partial class MainWindow
     }
 
     private bool KeysOpen => KeysLayer.Visibility == Visibility.Visible;
+    private const double KeyColW = 400;
 
+    /// <summary>The shortcuts card: as many columns as the window has room for, so it's wide and short.</summary>
     private void ToggleKeys()
     {
         if (KeysOpen) { KeysLayer.Visibility = Visibility.Collapsed; View.Focus(); return; }
-        double maxH = Math.Max(200, ActualHeight - 140);
-        int cols = Math.Max(1, (int)((ActualWidth - 100) / 352));
-        KeysPanel.MaxWidth = cols * 352;
+        int cols = Math.Clamp((int)((ActualWidth - 120) / KeyColW), 1, 4);
         KeysPanel.MaxHeight = double.PositiveInfinity;
-        KeysPanel.Measure(new Size(352, double.PositiveInfinity));
+        KeysPanel.Measure(new Size(KeyColW, double.PositiveInfinity));
         double oneColumn = KeysPanel.DesiredSize.Height;
-        int needed = (int)Math.Ceiling(oneColumn / maxH);
-        KeysPanel.MaxHeight = needed <= cols ? maxH : oneColumn / cols + 60;
+        KeysPanel.MaxHeight = Math.Min(Math.Max(200, ActualHeight - 160), oneColumn / cols + 90);
+        KeysPanel.Width = cols * KeyColW;
         KeysLayer.Visibility = Visibility.Visible;
         KeysScroll.ScrollToTop();
     }
@@ -239,10 +247,11 @@ public partial class MainWindow
 
     private void OnMouseButtons(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.XButton1) { e.Handled = true; Back(); }
+        if (e.ChangedButton == MouseButton.XButton1) { e.Handled = true; if (KeysOpen) { ToggleKeys(); return; } if (_tab.Back.Count == 0 && ViewerOpen) CloseViewer(); else GoBack(); }
+        else if (e.ChangedButton == MouseButton.XButton2) { e.Handled = true; GoForward(); }
     }
 
-    /// <summary>Back (Esc, mouse back): closes what's on top first, then goes back.</summary>
+    /// <summary>Esc: closes what's on top first (the keys, the viewer, the log, full screen), then leaves a screen, then clears ticks.</summary>
     private void Back()
     {
         if (KeysOpen) { ToggleKeys(); return; }
@@ -250,23 +259,43 @@ public partial class MainWindow
         if (LogDrawer.Visibility == Visibility.Visible) { HideLog(); return; }
         if (_fullScreen) { ToggleFullScreen(); return; }
         if (_panelsHidden) { TogglePanels(); return; }
-        if (_screen != "Browse") { ShowScreen("Browse"); return; }
+        if (_screen != "Browse") { if (_tab.Back.Count > 0) GoBack(); else ShowScreen("Browse"); return; }
         if (_ticked.Count > 0) { _ticked.Clear(); UpdateTickBar(); View.InvalidateVisual(); return; }
     }
 
-    private bool Typing => Keyboard.FocusedElement is TextBox or ComboBox or DatePicker || Keyboard.FocusedElement is FrameworkElement fe && fe.TemplatedParent is DatePicker;
+    /// <summary>Whether keys are being typed into something (a box here, or one in a pop-out), so single-key shortcuts stay quiet.</summary>
+    private static bool Typing
+    {
+        get
+        {
+            var f = Keyboard.FocusedElement as DependencyObject;
+            if (f is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox or ComboBox or DatePicker) return true;
+            if (f is FrameworkElement fe && fe.TemplatedParent is DatePicker or ComboBox) return true;
+            // focus inside a pop-out (the filters, a site's tags…): leave the keys to it
+            for (var x = f; x is not null; x = VisualTreeHelper.GetParent(x) ?? LogicalTreeHelper.GetParent(x))
+                if (x is System.Windows.Controls.Primitives.Popup || x.GetType().Name == "PopupRoot") return true;
+            return false;
+        }
+    }
 
     private void OnKey(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var mods = Keyboard.Modifiers;
+        // typing in a box: only Esc (leave the box) and the window's Ctrl and Alt keys get through
+        if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox && key != Key.Escape && mods == ModifierKeys.None) return;
         if (key == Key.Escape) { if (Typing && Keyboard.FocusedElement is TextBox) { View.Focus(); e.Handled = true; return; } Back(); e.Handled = true; return; }
+        if (mods == ModifierKeys.Alt && key == Key.Left) { GoBack(); e.Handled = true; return; }
+        if (mods == ModifierKeys.Alt && key == Key.Right) { GoForward(); e.Handled = true; return; }
+        if (mods == ModifierKeys.Control && key == Key.T) { NewTab(); e.Handled = true; return; }
+        if (mods == ModifierKeys.Control && key == Key.W) { CloseTab(_tab); e.Handled = true; return; }
+        if (mods.HasFlag(ModifierKeys.Control) && key == Key.Tab && _tabs.Count > 1) { int i = _tabs.IndexOf(_tab); SwitchTab(_tabs[(i + (mods.HasFlag(ModifierKeys.Shift) ? _tabs.Count - 1 : 1)) % _tabs.Count]); e.Handled = true; return; }
         if (KeysOpen) { if (key == Key.K) ToggleKeys(); e.Handled = true; return; }
         if (key == Key.F11) { ToggleFullScreen(); e.Handled = true; return; }
         if (mods == ModifierKeys.Control && key == Key.F) { FocusSearch(); e.Handled = true; return; }
         if (Typing) return;
         if (ViewerOpen && mods != ModifierKeys.Control && ViewerKey(key, mods)) { e.Handled = true; return; }
-        if (key == Key.Back && mods == ModifierKeys.None) { Back(); e.Handled = true; return; }
+        if (key == Key.Back && mods == ModifierKeys.None) { GoBack(); e.Handled = true; return; }
         bool handled = true;
         switch (key)
         {
@@ -299,7 +328,7 @@ public partial class MainWindow
             case Key.End: Go(n - 1); return true;
             case Key.PageDown: Go(sel < 0 ? 0 : View.PageJump(sel, 1)); return true;
             case Key.PageUp: Go(sel < 0 ? 0 : View.PageJump(sel, -1)); return true;
-            case Key.Enter: if (sel >= 0) OpenViewer(sel); return true;
+            case Key.Enter: if (sel >= 0) OpenViewer(sel, mods.HasFlag(ModifierKeys.Control)); return true;
             case Key.OemPlus: case Key.Add: View.TileSize *= 1.12; SizeSlider.Value = View.TileSize; return true;
             case Key.OemMinus: case Key.Subtract: View.TileSize /= 1.12; SizeSlider.Value = View.TileSize; return true;
             case Key.A when mods == ModifierKeys.Control: foreach (var x in View.Items) _ticked.Add(x.Key); UpdateTickBar(); View.InvalidateVisual(); return true;

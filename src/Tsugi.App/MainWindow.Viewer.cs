@@ -40,8 +40,17 @@ public partial class MainWindow
     private Canvas? _vNotes;
     private StackPanel? _vPanel;
     private Border? _vPanelHost;
-    private StackPanel? _vStrip;
     private Border? _vStripHost;
+    private StackPanel? _vStripTabs;
+    private StackPanel? _vStripRow;
+    private ScrollViewer? _vStripScroll;
+    private Slider? _vStripSlider;
+    private GridSplitter? _vStripSplit;
+    private RowDefinition? _vStripRowDef;
+    private string _vStripKey = "";
+    private string _vPanelKey = "";
+    private string _vStripTab = "";
+    private readonly Dictionary<string, (string label, List<Post> posts)> _vSets = new();
     private Grid? _vVideoBar;
     private TextBlock? _vTime, _vCounter;
     private Button? _vPlay;
@@ -61,14 +70,16 @@ public partial class MainWindow
         var g = new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition());
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
-        g.RowDefinitions.Add(new RowDefinition());
+        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(52) });
+        g.RowDefinitions.Add(new RowDefinition { MinHeight = 120 });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _vStripRowDef = new RowDefinition { Height = new GridLength(0) };
+        g.RowDefinitions.Add(_vStripRowDef);
 
         // top: close, position, actions
-        var top = new DockPanel { Margin = new Thickness(10, 4, 10, 0) };
-        var close = Ui.IconBtn("\uE72B", CloseViewer, "Back to the grid (Esc, mouse back)");
+        var top = new DockPanel { Margin = new Thickness(16, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
+        var close = Ui.IconBtn("\uE72B", CloseViewer, "Back (Esc, mouse back)");
         DockPanel.SetDock(close, Dock.Left); top.Children.Add(close);
         _vCounter = new TextBlock { Foreground = Ui.R("Sec"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         DockPanel.SetDock(_vCounter, Dock.Left); top.Children.Add(_vCounter);
@@ -125,16 +136,33 @@ public partial class MainWindow
         Grid.SetRow(_vVideoBar, 2);
         g.Children.Add(_vVideoBar);
 
-        // pools and parent/child sets
-        _vStrip = new StackPanel();
-        _vStripHost = new Border { Child = new ScrollViewer { Content = _vStrip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled }, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(10, 6, 10, 6), Visibility = Visibility.Collapsed, MaxHeight = 150 };
-        Grid.SetRow(_vStripHost, 3);
+        // pools and parent/child sets: a tab for each, a row of pictures, a slider (and the wheel) to move along it, and a
+        // handle above it to make it taller or shorter
+        _vStripSplit = new GridSplitter { Height = 6, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, Cursor = Cursors.SizeNS, Visibility = Visibility.Collapsed, ToolTip = "Drag to make the strip taller or shorter" };
+        _vStripSplit.DragCompleted += (_, _) => { if (_vStripRowDef is not null) { _settings.StripHeight = Math.Clamp(_vStripRowDef.ActualHeight, 110, 600); _vStripRowDef.Height = new GridLength(_settings.StripHeight); _settings.Save(); FitStripPictures(); } };
+        Grid.SetRow(_vStripSplit, 3);
+        g.Children.Add(_vStripSplit);
+        var stripDock = new DockPanel();
+        _vStripTabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        DockPanel.SetDock(_vStripTabs, Dock.Top); stripDock.Children.Add(_vStripTabs);
+        _vStripSlider = new Slider { Minimum = 0, Maximum = 1, IsMoveToPointEnabled = true, Margin = new Thickness(0, 6, 0, 0), ToolTip = "Move along the set (or use the mouse wheel over the pictures)" };
+        DockPanel.SetDock(_vStripSlider, Dock.Bottom); stripDock.Children.Add(_vStripSlider);
+        _vStripRow = new StackPanel { Orientation = Orientation.Horizontal };
+        _vStripScroll = new ScrollViewer { Content = _vStripRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        bool syncing = false;
+        _vStripScroll.ScrollChanged += (_, _) => { syncing = true; _vStripSlider.Maximum = Math.Max(0.0001, _vStripScroll.ScrollableWidth); _vStripSlider.Value = _vStripScroll.HorizontalOffset; _vStripSlider.Visibility = _vStripScroll.ScrollableWidth > 1 ? Visibility.Visible : Visibility.Hidden; syncing = false; };
+        _vStripSlider.ValueChanged += (_, e) => { if (!syncing) _vStripScroll.ScrollToHorizontalOffset(e.NewValue); };
+        _vStripScroll.PreviewMouseWheel += (_, e) => { _vStripScroll.ScrollToHorizontalOffset(_vStripScroll.HorizontalOffset - e.Delta * 1.2); e.Handled = true; };
+        stripDock.Children.Add(_vStripScroll);
+        _vStripHost = new Border { Child = stripDock, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 8, 16, 8), Visibility = Visibility.Collapsed };
+        _vStripHost.SizeChanged += (_, _) => FitStripPictures();
+        Grid.SetRow(_vStripHost, 4);
         g.Children.Add(_vStripHost);
 
         // the side panel
-        _vPanel = new StackPanel { Margin = new Thickness(14, 10, 14, 16) };
-        _vPanelHost = new Border { Width = 340, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(1, 0, 0, 0), Child = new ScrollViewer { Content = _vPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } };
-        Grid.SetColumn(_vPanelHost, 1); Grid.SetRow(_vPanelHost, 1); Grid.SetRowSpan(_vPanelHost, 3);
+        _vPanel = new StackPanel { Margin = new Thickness(18, 6, 18, 18) };
+        _vPanelHost = new Border { Width = 360, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(1, 0, 0, 0), Child = new ScrollViewer { Content = _vPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } };
+        Grid.SetColumn(_vPanelHost, 1); Grid.SetRow(_vPanelHost, 1); Grid.SetRowSpan(_vPanelHost, 4);
         g.Children.Add(_vPanelHost);
 
         ViewerHost.Children.Add(g);
@@ -146,18 +174,40 @@ public partial class MainWindow
     private Entry? VEntry => _vIndex >= 0 && _vIndex < View.Items.Count ? View.Items[_vIndex] : null;
     private Post? CurPost => VEntry is { } e ? e.Copies[Math.Clamp(_vCopy, 0, e.Copies.Count - 1)] : null;
 
-    private void OpenViewer(int i)
+    /// <summary>Opens the viewer on a tile: a step in this tab's history, so Back (or Esc) returns to the grid.</summary>
+    private void OpenViewer(int i, bool newTab = false)
+    {
+        if (i < 0 || i >= View.Items.Count || _current is null) return;
+        if (newTab) { OpenPostsInViewer(View.Items[i].Copies, View.Items[i].Best, ShortTitle(View.Items[i].Best), true); return; }
+        Navigate(new Place { View = _current, Viewer = i, Offset = View.Offset, Selected = i });
+    }
+
+    private void OpenViewerHere(int i)
     {
         if (i < 0 || i >= View.Items.Count) return;
         HideHover();
         BuildViewer();
+        bool was = ViewerOpen;
         ViewerHost.Visibility = Visibility.Visible;
         _vPanelHost!.Visibility = _settings.ViewerPanel ? Visibility.Visible : Visibility.Collapsed;
+        if (!was) _vStripKey = "";
         ShowInViewer(i);
         _vTick!.Start();
     }
 
+    /// <summary>Esc, the ← button or mouse back: back to the grid (a step back in the tab when that's where you came from).</summary>
     private void CloseViewer()
+    {
+        if (!ViewerOpen) return;
+        if (_tab.Here.Viewer >= 0 && _tab.Back.Count > 0 && _tab.Back[^1].Screen == "Browse" && _tab.Back[^1].View == _tab.Here.View && _tab.Back[^1].Viewer < 0) { GoBack(); return; }
+        int at = _vIndex;
+        _tab.Here.Viewer = -1;
+        CloseViewerHere();
+        if (at >= 0 && at < View.Items.Count) { View.SelectedIndex = at; View.Reveal(at); }
+        BuildTabs();
+    }
+
+    private void CloseViewerHere()
     {
         if (!ViewerOpen) return;
         _vCts?.Cancel();
@@ -165,9 +215,22 @@ public partial class MainWindow
         _vGif?.Clear();
         _vTick?.Stop();
         ViewerHost.Visibility = Visibility.Collapsed;
-        if (_vIndex >= 0) { View.SelectedIndex = _vIndex; View.Reveal(_vIndex); }
         View.Focus();
     }
+
+    /// <summary>Shows some posts (a pool, a parent and its children, one from the history) as their own view, in the viewer.</summary>
+    private void OpenPostsInViewer(List<Post> posts, Post at, string title, bool newTab = false, string subtitle = "")
+    {
+        var entries = Blend.Merge(posts);
+        int idx = Math.Max(0, entries.FindIndex(x => x.Copies.Any(c => c.Key == at.Key)));
+        // a set keeps its own order (a pool's page order, a parent before its children)
+        var v = new ViewState { Kind = "set", Title = title, Subtitle = subtitle, Fixed = entries, Sort = new(), Loaded = true, All = entries };
+        Go(v, newTab, idx);
+    }
+
+    private static string ShortTitle(Post p) =>
+        p.Characters.Length > 0 ? string.Join(", ", p.Characters.Take(2).Select(t => t.Replace('_', ' '))) + (p.Artists.Length > 0 ? " by " + p.Artists[0].Replace('_', ' ') : "")
+        : p.Artists.Length > 0 ? "By " + p.Artists[0].Replace('_', ' ') : p.Copyrights.Length > 0 ? p.Copyrights[0].Replace('_', ' ') : $"{Sites.Name(p.Site)} #{p.Id}";
 
     private void ToggleViewerPanel()
     {
@@ -182,17 +245,20 @@ public partial class MainWindow
         _vCts = new CancellationTokenSource();
         var ct = _vCts.Token;
         _vIndex = i; _vCopy = copy;
+        if (_tab.Here.View == _current) _tab.Here.Viewer = i;
         var e = View.Items[i];
         var p = CurPost!;
         _marks.MarkSeen(new[] { e });
+        Remember(new HistoryEntry { Kind = HistoryKind.Viewed, Title = ShortTitle(p), Key = e.Best.Key, Post = e.Best, Detail = $"{Sites.Name(p.Site)} #{p.Id}" + (_current?.TabTitle is { Length: > 0 } from ? "  ·  in " + from : "") });
         _vVideo?.Stop(); _vSink.Clear(); _vGif?.Clear(); _vFile = null;
         _vNoteList = new(); DrawNotes();
-        _vCounter!.Text = $"{i + 1:N0} of {View.Items.Count:N0}" + (_current?.Feed is { AllDone: false } ? "+" : "");
+        _vCounter!.Text = $"{i + 1:N0} of {View.Items.Count:N0}" + (_current?.Feed is { AllDone: false } ? "+" : "") + (_current is { Kind: "set" } sv ? "  ·  " + sv.Title : "");
         // the thumbnail at once, then the sample, then the original
         _vStage!.Show(_thumbs.Get(p), p.Width, p.Height, resetView: true);
         _vVideoBar!.Visibility = p.Kind == MediaKind.Video ? Visibility.Visible : Visibility.Collapsed;
         BuildViewerPanel(e, p, null, null, null, null, null);
-        _vStripHost!.Visibility = Visibility.Collapsed;
+        // the strip stays while the next picture's sets load (it's replaced when they arrive), with this picture marked
+        MarkStrip(p);
         _ = LoadViewerAsync(e, p, ct);
         // keep loading ahead in live searches
         if (i > View.Items.Count - 20) _ = LoadMoreAsync();
@@ -363,50 +429,72 @@ public partial class MainWindow
     private void BuildViewerPanel(Entry e, Post p, List<Comment>? comments, List<Note>? notes, List<PoolInfo>? pools, List<Post>? family, ArtistInfo? artist)
     {
         var s = _vPanel!;
+        double keep = _vPanelKey == p.Key ? (_vPanelHost?.Child as ScrollViewer)?.VerticalOffset ?? 0 : 0;
+        if (_vPanelKey != p.Key) (_vPanelHost?.Child as ScrollViewer)?.ScrollToTop();
+        _vPanelKey = p.Key;
         s.Children.Clear();
+        TextBlock Section(string t) { var l = Ui.Label(t); l.Margin = new Thickness(0, 18, 0, 8); s.Children.Add(l); return l; }
+
+        // information first
+        Section("Information");
+        var info = new Grid();
+        info.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
+        info.ColumnDefinitions.Add(new ColumnDefinition());
+        void Info(string k, string? v, UIElement? custom = null)
+        {
+            if (custom is null && string.IsNullOrWhiteSpace(v)) return;
+            int r = info.RowDefinitions.Count;
+            info.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var kt = new TextBlock { Text = k, Foreground = Ui.R("Sec"), Margin = new Thickness(0, 2, 8, 2) };
+            Grid.SetRow(kt, r); info.Children.Add(kt);
+            var vt = custom ?? new TextBlock { Text = v, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 2) };
+            Grid.SetRow(vt, r); Grid.SetColumn(vt, 1); info.Children.Add(vt);
+        }
+        Info("Site", $"{Sites.Name(p.Site)} #{p.Id}");
+        Info("Posted", (p.DateIsEstimate ? "about " : "") + Human.Date(p.CreatedUtc.ToLocalTime()));
+        Info("Size", p.Width > 0 ? $"{p.Width} × {p.Height} ({p.Megapixels:0.#} MP)" : null);
+        Info("File", (p.FileSize > 0 ? Human.Size(p.FileSize) + " · " : "") + p.DownloadExt.ToUpperInvariant() + (p.Ext == "zip" ? " (converted from the ugoira zip)" : ""));
+        Info("Rating", p.Rating != Rating.Unknown ? Sites.RatingName(p.Rating) : "Unrated");
+        Info("Score", p.Score?.ToString("N0"));
+        Info("Favourites", p.FavCount?.ToString("N0"));
+        Info("Uploader", p.Uploader);
+        Info("Duration", p.Duration > 0 ? Human.Clock(p.Duration) : null);
+        Info("Saves as", FileNames.WebName(p));
+        if (p.HasSource) Info("Source", null, Link(p.Source, p.Source));
+        if (p.ParentId is long par) Info("Parent", $"#{par}");
+        if (_marks.Owned(p) is { } own) Info("You have it", own);
+        if (e.FromSearches.Count > 0) Info("From", string.Join(", ", e.FromSearches.Select(NameOfSearch)));
+        s.Children.Add(info);
+        // downloaded? (asks the database, so it's read in the background)
+        var dlRow = new TextBlock { Foreground = Ui.R("Ok"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed };
+        s.Children.Add(dlRow);
+        Task.Run(() => _marks.Downloaded(p)).ContinueWith(t => { if (t.Result is { } path && CurPost == p) { dlRow.Text = "Downloaded: " + path; dlRow.Visibility = Visibility.Visible; } }, TaskScheduler.FromCurrentSynchronizationContext());
+
         // each site's copy
         if (e.Copies.Count > 1)
         {
-            s.Children.Add(Ui.Head("On these sites"));
+            Section("On these sites");
             var row = new WrapPanel();
             for (int k = 0; k < e.Copies.Count; k++)
             {
                 var c = e.Copies[k]; int kk = k;
-                var b = new Button { Content = $"{Sites.Name(c.Site)} {c.Id}", Margin = new Thickness(0, 0, 6, 6), ToolTip = "Show this site's copy and its info" };
+                var b = new Button { Content = $"{Sites.Name(c.Site)} #{c.Id}", Margin = new Thickness(0, 0, 6, 6), ToolTip = "Show this site's copy and its info" };
                 if (c == p) b.Style = Ui.S("Primary");
                 b.Click += (_, _) => ShowInViewer(_vIndex, kk);
                 row.Children.Add(b);
             }
             s.Children.Add(row);
         }
-        // tags
+
+        // tags, side by side
         void TagGroup(string title, IEnumerable<string> tags, TagKind kind)
         {
             var l = tags.Distinct().ToList();
             if (l.Count == 0) return;
-            s.Children.Add(Ui.Head(title));
-            foreach (var t in l)
-            {
-                var tb = new TextBlock { Text = t.Replace('_', ' '), Foreground = KindBrush(kind), Cursor = Cursors.Hand, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 1), ToolTip = "Click: search it · Ctrl+click: add it to this search · right-click: more" };
-                string tag = t;
-                tb.MouseLeftButtonUp += (_, ev) =>
-                {
-                    if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { SearchBox.Text = (SearchBox.Text.Trim() + " " + TagText.ToSnake(tag)).Trim(); CloseViewer(); RunSearch(SearchBox.Text); }
-                    else { CloseViewer(); SearchBox.Text = TagText.ToSnake(tag); RunSearch(SearchBox.Text); }
-                };
-                tb.MouseRightButtonUp += (_, ev) =>
-                {
-                    var m = new ContextMenu();
-                    var a = new MenuItem { Header = "Search it" }; a.Click += (_, _) => { CloseViewer(); SearchBox.Text = TagText.ToSnake(tag); RunSearch(SearchBox.Text); };
-                    var b = new MenuItem { Header = "Add to this search" }; b.Click += (_, _) => { SearchBox.Text = (SearchBox.Text.Trim() + " " + TagText.ToSnake(tag)).Trim(); CloseViewer(); RunSearch(SearchBox.Text); };
-                    var c = new MenuItem { Header = "Exclude from this view" }; c.Click += (_, _) => { if (_current is { } v) { v.Filters.MustNotHaveTags.Add(tag); UpdateChips(); ApplyView(true); } };
-                    var d = new MenuItem { Header = "Save as a tag…" }; d.Click += (_, _) => { CloseViewer(); SearchBox.Text = TagText.ToSnake(tag); RunSearch(SearchBox.Text); OnSaveTag(this, new RoutedEventArgs()); };
-                    var cp = new MenuItem { Header = "Copy" }; cp.Click += (_, _) => { try { Clipboard.SetText(tag); } catch { } };
-                    m.Items.Add(a); m.Items.Add(b); m.Items.Add(c); m.Items.Add(d); m.Items.Add(cp);
-                    m.IsOpen = true; ev.Handled = true;
-                };
-                s.Children.Add(tb);
-            }
+            Section(title);
+            var wrap = new WrapPanel();
+            foreach (var t in l) wrap.Children.Add(TagWord(t, kind));
+            s.Children.Add(wrap);
         }
         TagGroup("Artist", p.Artists, TagKind.Artist);
         TagGroup("Copyright", p.Copyrights, TagKind.Copyright);
@@ -418,41 +506,22 @@ public partial class MainWindow
         // artist
         if (artist is not null)
         {
-            s.Children.Add(Ui.Head("Artist info (from Danbooru)"));
+            Section("Artist (from Danbooru)");
             s.Children.Add(new TextBlock { Text = artist.Name.Replace('_', ' ') + (artist.Group is { } g ? $"  ·  {g}" : ""), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             if (artist.OtherNames.Length > 0) s.Children.Add(new TextBlock { Text = "Also known as: " + string.Join(", ", artist.OtherNames), Foreground = Ui.R("Sec"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4) });
             foreach (var u in artist.Urls.Take(14)) s.Children.Add(Link(u, u));
         }
 
-        // information
-        s.Children.Add(Ui.Head("Information"));
-        void Info(string k, string? v) { if (string.IsNullOrWhiteSpace(v)) return; var r = new DockPanel(); r.Children.Add(new TextBlock { Text = k, Width = 92, Foreground = Ui.R("Sec") }); r.Children.Add(new TextBlock { Text = v, TextWrapping = TextWrapping.Wrap }); s.Children.Add(r); }
-        Info("Site", $"{Sites.Name(p.Site)} #{p.Id}");
-        Info("Posted", (p.DateIsEstimate ? "about " : "") + Human.Date(p.CreatedUtc.ToLocalTime()));
-        Info("Size", p.Width > 0 ? $"{p.Width} × {p.Height} ({p.Megapixels:0.#} MP)" : null);
-        Info("File", (p.FileSize > 0 ? Human.Size(p.FileSize) + " · " : "") + p.DownloadExt.ToUpperInvariant() + (p.Ext == "zip" ? " (converted from the ugoira zip)" : ""));
-        Info("Rating", p.Rating != Rating.Unknown ? Sites.RatingName(p.Rating) : "Unrated");
-        Info("Score", p.Score?.ToString("N0"));
-        Info("Favourites", p.FavCount?.ToString("N0"));
-        Info("Uploader", p.Uploader);
-        Info("Duration", p.Duration > 0 ? Human.Clock(p.Duration) : null);
-        Info("Saves as", FileNames.WebName(p));
-        if (p.HasSource) { var r = new DockPanel(); r.Children.Add(new TextBlock { Text = "Source", Width = 92, Foreground = Ui.R("Sec") }); r.Children.Add(Link(p.Source, p.Source)); s.Children.Add(r); }
-        if (p.ParentId is long par) Info("Parent", $"#{par}");
-        if (_marks.Owned(p) is { } own) Info("You have it", own);
-        else if (_marks.Downloaded(p) is { } dl) Info("Downloaded", dl);
-        if (e.FromSearches.Count > 0) Info("From", string.Join(", ", e.FromSearches.Select(NameOfSearch)));
-
         // notes and comments
         if (notes is { Count: > 0 })
         {
-            s.Children.Add(Ui.Head($"Notes ({notes.Count})"));
+            Section($"Notes ({notes.Count})");
             s.Children.Add(Ui.Check("Show notes over the picture (N)", _settings.ViewerNotes, on => { _settings.ViewerNotes = on; _settings.Save(); DrawNotes(); }));
             foreach (var n in notes.Take(30)) s.Children.Add(new TextBlock { Text = "• " + StripHtml(n.Body), TextWrapping = TextWrapping.Wrap, Foreground = Ui.R("Sec"), Margin = new Thickness(0, 2, 0, 2) });
         }
         if (comments is not null)
         {
-            s.Children.Add(Ui.Head(comments.Count == 0 ? "Comments: none" : $"Comments ({comments.Count})"));
+            Section(comments.Count == 0 ? "Comments: none" : $"Comments ({comments.Count})");
             foreach (var c in comments)
             {
                 s.Children.Add(new TextBlock { Text = $"{c.Author} · {c.CreatedUtc.ToLocalTime():d MMM yyyy}" + (c.Score is int sc ? $" · {sc:+0;-0;0}" : ""), Foreground = Ui.R("Faint"), FontSize = Ui.Caption, Margin = new Thickness(0, 6, 0, 0) });
@@ -461,9 +530,84 @@ public partial class MainWindow
         }
         else s.Children.Add(Ui.Note("Loading comments, notes and pools…"));
 
-        // keys
-        s.Children.Add(Ui.Head("Keys"));
+        Section("Keys");
         s.Children.Add(Ui.Note("← → previous / next · ↑ ↓ zoom · 0 fit · 1 actual size · D download · Q queue · V favourite · N notes · H panel · Esc back"));
+        if (_vPanelHost?.Child is ScrollViewer sv && keep > 0) sv.ScrollToVerticalOffset(keep);
+    }
+
+    /// <summary>One tag in the panel. Click: search it (Back returns here) · middle-click or Ctrl+click: in a new tab ·
+    /// Shift+click: add it to this search · right-click: more, including saving it as a tag without leaving.</summary>
+    private FrameworkElement TagWord(string t, TagKind kind)
+    {
+        var tb = new TextBlock { Text = t.Replace('_', ' '), Foreground = KindBrush(kind), Margin = new Thickness(0, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var b = new Border { Child = tb, Padding = new Thickness(7, 2, 7, 3), Margin = new Thickness(0, 0, 4, 4), CornerRadius = new CornerRadius(5), Background = Ui.R("Raised"), Cursor = Cursors.Hand,
+            ToolTip = "Click: search it · Middle-click or Ctrl+click: in a new tab · Shift+click: add it to this search · Right-click: more" };
+        b.MouseEnter += (_, _) => b.Background = Ui.R("Raised2");
+        b.MouseLeave += (_, _) => b.Background = Ui.R("Raised");
+        string tag = t;
+        b.MouseUp += (_, ev) =>
+        {
+            if (ev.ChangedButton is not (MouseButton.Left or MouseButton.Middle)) return;
+            ev.Handled = true;
+            if (ev.ChangedButton == MouseButton.Left && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) { AddToSearch(tag); return; }
+            SearchTag(tag, WantsNewTab(ev));
+        };
+        b.MouseRightButtonUp += (_, ev) =>
+        {
+            var m = new ContextMenu();
+            void Add(string h, Action a) { var mi = new MenuItem { Header = h }; mi.Click += (_, _) => a(); m.Items.Add(mi); }
+            Add("Search it", () => SearchTag(tag, false));
+            Add("Search it in a new tab", () => SearchTag(tag, true));
+            Add("Add to this search", () => AddToSearch(tag));
+            Add("Exclude from this view", () => { if (_current is { } v) { v.Filters.MustNotHaveTags.Add(tag); UpdateChips(); ApplyView(true); } });
+            m.Items.Add(new Separator());
+            var saved = _searches.FirstOrDefault(x => x.Queries.Values.SelectMany(q => q).Any(q => TagText.Canonical(q) == TagText.Canonical(tag)));
+            if (saved is null) Add("Save as a tag…", () => _ = SaveTagDirect(tag, kind));
+            else Add($"Open the saved tag \"{saved.Name}\"", () => OpenSaved(saved));
+            Add("Copy", () => { try { Clipboard.SetText(tag); } catch { } });
+            m.PlacementTarget = b; m.IsOpen = true; ev.Handled = true;
+        };
+        return b;
+    }
+
+    private void SearchTag(string tag, bool newTab)
+    {
+        string q = TagText.ToSnake(tag);
+        if (!newTab) SearchBox.Text = q;
+        RunSearch(q, newTab);
+    }
+
+    private void AddToSearch(string tag)
+    {
+        string base0 = _current?.Draft is { } d && _current.Kind != "favourites" ? DisplayQuery(d) : "";
+        SearchBox.Text = (base0 + " " + TagText.ToSnake(tag)).Trim();
+        RunSearch(SearchBox.Text);
+    }
+
+    /// <summary>Saves a tag from the viewer as a saved tag, without leaving the picture: asks its name, finds it on each site,
+    /// then indexes it in the background.</summary>
+    private async Task SaveTagDirect(string tag, TagKind kind)
+    {
+        string snake = TagText.ToSnake(tag);
+        string? name = Ui.Ask(this, "Save as tag", "The name for this saved tag. Tsugi finds the same tag on each site, then indexes its posts in the background.", tag.Replace('_', ' '), "Save tag",
+            t => t.Trim().Length == 0 ? "Give it a name." : _searches.Any(x => x.Name.Equals(t.Trim(), StringComparison.OrdinalIgnoreCase)) ? "There's already a saved tag with that name." : null);
+        if (name is null) return;
+        var d = new SavedSearch { Name = name.Trim(), CreatedUtc = DateTime.UtcNow };
+        foreach (var s in Sites.All) d.Queries[s] = new() { TagText.ForSite(snake, s) };
+        foreach (var off in _settings.DefaultOff) d.Off.Add(off);
+        Toast($"Saving \"{d.Name}\": finding it on each site…");
+        try
+        {
+            var m = await _matcher.MatchAllAsync(snake, Site.Danbooru, CancellationToken.None);
+            foreach (var (site, match) in m) if (match.Count is > 0 || site == Site.Danbooru) d.Queries[site] = new() { match.Query };
+        }
+        catch (Exception e) { AppLog.Warn("Matching the new saved tag on each site didn't finish: " + e.Message); }
+        _db.SaveSearch(d);
+        RefreshSearches();
+        _indexer.Enqueue(d.Id, first: true);
+        if (_categories.Count > 0) EditSearch(d, categoriesOnly: true);
+        Toast($"Saved \"{d.Name}\". Indexing its posts in the background.");
+        if (ViewerOpen && CurPost is { } cp && VEntry is { } ve) BuildViewerPanel(ve, cp, null, null, null, null, null);
     }
 
     private static string StripDText(string s) => System.Text.RegularExpressions.Regex.Replace(s, @"\[/?(quote|b|i|u|s|spoilers?|tn|expand[^\]]*)\]", "").Trim();
@@ -477,70 +621,129 @@ public partial class MainWindow
 
     // ---- pools and parent/child sets ----
 
+    /// <summary>The strip under the picture: one tab per set (its parent and children, each pool), the set's pictures in a row.
+    /// Clicking one opens that set as a view of its own in the viewer (Back returns here); middle-click opens it in a new tab.</summary>
     private void BuildStrip(Post p, List<PoolInfo> pools, List<Post> family, CancellationToken ct)
     {
-        _vStrip!.Children.Clear();
-        if (pools.Count == 0 && family.Count == 0) { _vStripHost!.Visibility = Visibility.Collapsed; return; }
-        _vStripHost!.Visibility = Visibility.Visible;
-        void Row(string title, List<Post> posts)
-        {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
-            row.Children.Add(new TextBlock { Text = title, Width = 160, Foreground = Ui.R("Sec"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
-            foreach (var x in posts)
-            {
-                var img = new Image { Height = 96, Margin = new Thickness(0, 0, 6, 0), Stretch = Stretch.Uniform, Cursor = Cursors.Hand, ToolTip = $"{Sites.Name(x.Site)} #{x.Id}" + (x.Id == p.Id ? " (this one)" : "") };
-                if (x.Id == p.Id) img.Opacity = 0.55;
-                var px = x;
-                _ = Task.Run(async () =>
-                {
-                    var f = await _previews.GetAsync(px, ct);
-                    var bmp = f is null ? null : Thumbs.Decode(f, 200);
-                    if (bmp is not null) Dispatcher.BeginInvoke(() => img.Source = bmp);
-                });
-                img.MouseLeftButtonUp += (_, _) => OpenLooseInViewer(px, posts);
-                row.Children.Add(img);
-            }
-            _vStrip.Children.Add(row);
-        }
+        string key = p.Key;
+        _vSets.Clear();
         if (family.Count > 0)
         {
-            var all = family.Append(p).OrderBy(x => x.ParentId.HasValue ? 1 : 0).ThenBy(x => x.Id).ToList();
-            Row("Parent and children", all);
+            var all = family.Append(p).GroupBy(x => x.Key).Select(g => g.First()).OrderBy(x => x.ParentId.HasValue ? 1 : 0).ThenBy(x => x.Id).ToList();
+            _vSets["family"] = ($"Parent and children ({all.Count})", all);
         }
+        if (_vSets.Count == 0 && pools.Count == 0) { HideStrip(); return; }
+        ShowStripTabs(p);
         foreach (var pool in pools)
         {
-            ct.ThrowIfCancellationRequested();
+            var pl = pool;
             _ = Task.Run(async () =>
             {
-                // the pool's posts, in pool order (only the first 40 here)
-                var ids = pool.PostIds.Take(40).ToList();
+                // the pool's posts, in the pool's order (the first 100 here)
+                var ids = pl.PostIds.Take(100).ToList();
                 var posts = new List<Post>();
                 try
                 {
-                    var page = await _sites[pool.Site].SearchAsync(pool.Site == Site.Danbooru ? $"pool:{pool.Id}" : $"pool:{pool.Id}", null, ct);
-                    var byId = page.Posts.ToDictionary(x => x.Id);
+                    var page = await _sites[pl.Site].SearchAsync($"pool:{pl.Id}", null, ct);
+                    var byId = page.Posts.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First());
                     posts = ids.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
-                    if (posts.Count == 0) posts = page.Posts.Take(40).ToList();
+                    if (posts.Count == 0) posts = page.Posts.Take(100).ToList();
                 }
                 catch { }
-                if (posts.Count > 0) Dispatcher.BeginInvoke(() => { if (!ct.IsCancellationRequested) Row($"Pool: {pool.Name} ({pool.PostIds.Length})", posts); });
+                if (posts.Count == 0) return;
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    if (ct.IsCancellationRequested || CurPost?.Key != key) return;
+                    _vSets["pool" + pl.Id] = ($"Pool: {pl.Name.Replace('_', ' ')} ({pl.PostIds.Length})", posts);
+                    ShowStripTabs(p);
+                });
             }, ct);
         }
     }
 
-    /// <summary>Opens a post that isn't in the grid (from a pool or a parent/child set), with ← → moving within that set.</summary>
-    private void OpenLooseInViewer(Post p, List<Post> set)
+    private void HideStrip()
     {
-        var entries = Blend.Merge(set);
-        int idx = entries.FindIndex(x => x.Copies.Any(c => c.Key == p.Key));
-        // the set becomes the view for now (Back returns to where you were)
-        _current?.Cts.Cancel();
-        var v = new ViewState { Title = "Set", Sort = new() { new SortLevel(SortKey.Posted, false) } };
-        _current = v;
-        _allEntries = entries;
-        View.SetItems(entries, false);
-        ShowInViewer(Math.Max(0, idx));
-        Toast("Showing that set. Choose a saved tag or search again to go back.");
+        if (_vStripHost is null) return;
+        _vStripHost.Visibility = Visibility.Collapsed;
+        _vStripSplit!.Visibility = Visibility.Collapsed;
+        _vStripRowDef!.Height = new GridLength(0);
+        _vStripKey = "";
+    }
+
+    private void ShowStripTabs(Post p)
+    {
+        if (_vSets.Count == 0) { HideStrip(); return; }
+        _vStripHost!.Visibility = Visibility.Visible;
+        _vStripSplit!.Visibility = Visibility.Visible;
+        _vStripRowDef!.Height = new GridLength(Math.Clamp(_settings.StripHeight, 110, 600));
+        if (!_vSets.ContainsKey(_vStripTab)) _vStripTab = _vSets.Keys.First();
+        _vStripTabs!.Children.Clear();
+        foreach (var (k, (label, _)) in _vSets)
+        {
+            var rb = new RadioButton { Content = label, Style = Ui.S("Tab"), GroupName = "vstrip", IsChecked = k == _vStripTab, Margin = new Thickness(0, 0, 20, 0), Height = 26 };
+            string kk = k;
+            rb.Checked += (_, _) => { _vStripTab = kk; FillStrip(p); };
+            _vStripTabs.Children.Add(rb);
+        }
+        FillStrip(p);
+    }
+
+    private void FillStrip(Post p)
+    {
+        if (!_vSets.TryGetValue(_vStripTab, out var set)) return;
+        string stripKey = _vStripTab + "|" + string.Join(",", set.posts.Select(x => x.Key));
+        if (stripKey == _vStripKey) { MarkStrip(p); return; }
+        _vStripKey = stripKey;
+        _vStripRow!.Children.Clear();
+        var posts = set.posts;
+        string title = set.label;
+        foreach (var x in posts)
+        {
+            var img = new Image { Stretch = Stretch.Uniform };
+            var frame = new Border { Child = img, Margin = new Thickness(0, 0, 8, 0), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent, Cursor = Cursors.Hand, Tag = x.Key, ToolTip = $"{Sites.Name(x.Site)} #{x.Id}\nClick: open · Middle-click or Ctrl+click: in a new tab", Background = Ui.R("Raised"), MinWidth = 40 };
+            var px = x;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var f = await _previews.GetAsync(px, CancellationToken.None);
+                    var bmp = f is null ? null : Thumbs.Decode(f, 320);
+                    if (bmp is not null) _ = Dispatcher.BeginInvoke(() => { img.Source = bmp; frame.Background = Brushes.Transparent; });
+                }
+                catch { }
+            });
+            frame.MouseUp += (_, e) =>
+            {
+                if (e.ChangedButton is not (MouseButton.Left or MouseButton.Middle)) return;
+                e.Handled = true;
+                bool nt = WantsNewTab(e);
+                // already in this set's view: just move to it
+                if (!nt && _current is { Kind: "set" } cv && cv.Title == title && View.Items.ToList().FindIndex(en => en.Copies.Any(c => c.Key == px.Key)) is int at and >= 0) { ShowInViewer(at); return; }
+                OpenPostsInViewer(posts, px, title, nt);
+            };
+            _vStripRow.Children.Add(frame);
+        }
+        FitStripPictures();
+        MarkStrip(p);
+    }
+
+    /// <summary>Outlines this picture in the strip and brings it into view.</summary>
+    private void MarkStrip(Post p)
+    {
+        if (_vStripRow is null) return;
+        foreach (var f in _vStripRow.Children.OfType<Border>())
+        {
+            bool on = f.Tag as string == p.Key || VEntry?.Copies.Any(c => c.Key == f.Tag as string) == true;
+            f.BorderBrush = on ? Ui.R("Accent") : Brushes.Transparent;
+            if (on) f.BringIntoView();
+        }
+    }
+
+    private void FitStripPictures()
+    {
+        if (_vStripRow is null || _vStripHost is null) return;
+        double h = Math.Max(40, (_vStripRowDef?.ActualHeight ?? _settings.StripHeight) - 16 - 32 - 26);
+        foreach (var f in _vStripRow.Children.OfType<Border>()) f.Height = h;
     }
 
     // ---- keys in the viewer ----
@@ -552,7 +755,8 @@ public partial class MainWindow
         bool video = p?.Kind == MediaKind.Video && _vVideo is not null;
         switch (key)
         {
-            case Key.Escape: case Key.Back: CloseViewer(); return true;
+            case Key.Escape: CloseViewer(); return true;
+            case Key.Back: if (_tab.Back.Count > 0) GoBack(); else CloseViewer(); return true;
             case Key.Right: case Key.PageDown:
                 if (video && mods.HasFlag(ModifierKeys.Shift)) { _vVideo!.Seek(Math.Min(_vVideo.LengthSec, _vVideo.PositionSec + 5)); return true; }
                 if (_vIndex < View.Items.Count - 1) ShowInViewer(_vIndex + 1); return true;

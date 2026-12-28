@@ -19,7 +19,7 @@ public static class Dialog
         };
         bool ok = false;
         var stack = new StackPanel { Width = 440 };
-        stack.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = R("Text"), TextWrapping = TextWrapping.Wrap });
+        stack.Children.Add(new TextBlock { Text = title, FontSize = 19, FontFamily = (FontFamily)Application.Current.Resources["HeadFont"], Foreground = R("Text"), TextWrapping = TextWrapping.Wrap });
         stack.Children.Add(new TextBlock { Text = text, Foreground = R("Sec"), Margin = new Thickness(0, 8, 0, 16), TextWrapping = TextWrapping.Wrap });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var cancel = new Button { Content = "Cancel", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
@@ -53,7 +53,7 @@ public static class Dialog
         };
         string? result = null;
         var stack = new StackPanel { Width = 460 };
-        stack.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = R("Text"), TextWrapping = TextWrapping.Wrap });
+        stack.Children.Add(new TextBlock { Text = title, FontSize = 19, FontFamily = (FontFamily)Application.Current.Resources["HeadFont"], Foreground = R("Text"), TextWrapping = TextWrapping.Wrap });
         stack.Children.Add(new TextBlock { Text = text, Foreground = R("Sec"), Margin = new Thickness(0, 8, 0, 10), TextWrapping = TextWrapping.Wrap });
         var box = new TextBox { Text = value };
         stack.Children.Add(box);
@@ -101,7 +101,7 @@ public static class Dialog
         };
         int pick = -1;
         var stack = new StackPanel { Width = 520 };
-        stack.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = R("Text"), TextWrapping = TextWrapping.Wrap });
+        stack.Children.Add(new TextBlock { Text = title, FontSize = 19, FontFamily = (FontFamily)Application.Current.Resources["HeadFont"], Foreground = R("Text"), TextWrapping = TextWrapping.Wrap });
         stack.Children.Add(new TextBlock { Text = text, Foreground = R("Sec"), Margin = new Thickness(0, 8, 0, 12), TextWrapping = TextWrapping.Wrap });
         var all = new CheckBox { Content = "Do the same for the rest", Foreground = R("Text"), Margin = new Thickness(0, 0, 0, 12), Visibility = offerAll ? Visibility.Visible : Visibility.Collapsed };
         stack.Children.Add(all);
@@ -130,7 +130,7 @@ public static class Dialog
     }
 
     /// <summary>A dialog around any content: a title, the content (scrolls when tall), Cancel and the action. True when the action was chosen.</summary>
-    public static bool Custom(Window owner, string title, FrameworkElement content, string action, string? cancel = "Cancel")
+    public static bool Custom(Window owner, string title, FrameworkElement content, string? action, string? cancel = "Cancel")
     {
         var w = new Window
         {
@@ -142,13 +142,16 @@ public static class Dialog
         TextElement.SetForeground(w, R("Text"));
         bool ok = false;
         var dock = new DockPanel();
-        var head = new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = R("Text"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
+        var head = new TextBlock { Text = title, FontSize = 19, FontFamily = (FontFamily)Application.Current.Resources["HeadFont"], Foreground = R("Text"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
         DockPanel.SetDock(head, Dock.Top); dock.Children.Add(head);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
         if (cancel is not null) { var c = new Button { Content = cancel, IsCancel = true, Margin = new Thickness(0, 0, 8, 0) }; c.Click += (_, _) => w.Close(); buttons.Children.Add(c); }
-        var go = new Button { Content = action, IsDefault = false, Style = (Style)Application.Current.Resources["Primary"] };
-        go.Click += (_, _) => { ok = true; w.Close(); };
-        buttons.Children.Add(go);
+        if (action is not null)
+        {
+            var go = new Button { Content = action, IsDefault = false, Style = (Style)Application.Current.Resources["Primary"] };
+            go.Click += (_, _) => { ok = true; w.Close(); };
+            buttons.Children.Add(go);
+        }
         DockPanel.SetDock(buttons, Dock.Bottom); dock.Children.Add(buttons);
         dock.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         w.Content = new Border
@@ -178,7 +181,7 @@ public static class Dialog
         TextElement.SetForeground(w, R("Text"));
         int pick = -1;
         var dock = new DockPanel();
-        var head = new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = R("Text"), TextWrapping = TextWrapping.Wrap };
+        var head = new TextBlock { Text = title, FontSize = 19, FontFamily = (FontFamily)Application.Current.Resources["HeadFont"], Foreground = R("Text"), TextWrapping = TextWrapping.Wrap };
         DockPanel.SetDock(head, Dock.Top); dock.Children.Add(head);
         if (text.Length > 0) { var t = new TextBlock { Text = text, Foreground = R("Sec"), Margin = new Thickness(0, 8, 0, 8), TextWrapping = TextWrapping.Wrap }; DockPanel.SetDock(t, Dock.Top); dock.Children.Add(t); }
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };

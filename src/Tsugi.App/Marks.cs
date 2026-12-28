@@ -28,6 +28,8 @@ public sealed class Marks : IMarks, IHaveFiles
     public void RefreshQueued() { var q = _db.QueuedKeys(); lock (_lock) _queued = q; }
 
     public bool Downloaded(Entry e) { lock (_lock) return e.Copies.Any(c => _dlKeys.Contains(c.Key) || (c.Md5.Length == 32 && _dlMd5.Contains(c.Md5))); }
+    public bool Favourited(Post p) { lock (_lock) return _favs.Contains(p.Key); }
+    public void AddFav(Post p) { lock (_lock) _favs.Add(p.Key); }
     public bool Favourited(Entry e) { lock (_lock) return e.Copies.Any(c => _favs.Contains(c.Key)); }
     public bool InQueue(Entry e) { lock (_lock) return e.Copies.Any(c => _queued.Contains(c.Key)); }
     public bool Owned(Entry e) { lock (_lock) return e.Copies.Any(c => (c.Md5.Length == 32 && _ownMd5.ContainsKey(c.Md5)) || _ownPost.ContainsKey(c.Key)); }

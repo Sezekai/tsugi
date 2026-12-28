@@ -94,6 +94,7 @@ public partial class MainWindow
         if (many.Count == 1)
         {
             Add("Open", () => OpenViewer(i));
+            Add("Open in a new tab", () => OpenViewer(i, newTab: true));
             Add("Download (Save As…)", () => _ = SaveAs(e.Best));
         }
         Add(many.Count == 1 ? "Add to queue…" : $"Add {many.Count} to queue…", () => AddToQueue(many.Select(x => x.Best).ToList()));
@@ -214,63 +215,91 @@ public partial class MainWindow
         long? q = PickQueue(posts.Count, suggestedName);
         if (q is not long id) return;
         int added = _db.AddToQueue(id, posts);
-        _marks.RefreshQueued();
-        View.InvalidateVisual();
-        string name = _db.Queues().FirstOrDefault(x => x.Id == id)?.Name ?? "";
+        Task.Run(() => _marks.RefreshQueued()).ContinueWith(_ => View.InvalidateVisual(), TaskScheduler.FromCurrentSynchronizationContext());
+        string name = _db.Queue(id)?.Name ?? "";
         Toast($"{added:N0} added to \"{name}\"" + (added < posts.Count ? $", {posts.Count - added:N0} already there" : "") + ".");
+        foreach (var p in posts.Take(200)) Remember(new HistoryEntry { Kind = HistoryKind.Queued, Title = ShortTitle(p), Detail = name, Key = p.Key, Post = p });
+        if (_settings.FavouriteOnSave) FavouriteQuietly(posts);
         RefreshQueuesSoon();
     }
 
-    /// <summary>The queue picker: pinned queues first, then the rest newest first, with counts and a search; or a new queue.</summary>
+    /// <summary>The queue picker: one box, already focused. Typing narrows the queues; ↑ ↓ choose; Enter adds to the chosen one,
+    /// or to the queue whose name you typed exactly, or makes a new queue with that name.</summary>
     private long? PickQueue(int count, string? suggestedName)
     {
         long? pick = null;
-        var panel = new StackPanel { Width = 460 };
-        panel.Children.Add(Ui.Note($"{Human.Count(count, "picture", "pictures")} to add."));
-        var newRow = new DockPanel { Margin = new Thickness(0, 6, 0, 10) };
-        var newName = new TextBox { Text = suggestedName ?? _current?.Title ?? "" };
-        var make = Ui.Btn("New queue", () => { }, "Primary");
-        make.Margin = new Thickness(8, 0, 0, 0);
-        DockPanel.SetDock(make, Dock.Right); newRow.Children.Add(make); newRow.Children.Add(newName);
-        panel.Children.Add(Ui.Head("A new queue"));
-        panel.Children.Add(newRow);
-        panel.Children.Add(Ui.Head("Or one you have"));
-        var find = new TextBox { ToolTip = "Find a queue" };
-        panel.Children.Add(find);
-        var list = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-        panel.Children.Add(list);
         var queues = _db.Queues();
+        var panel = new StackPanel { Width = 480 };
+        panel.Children.Add(Ui.Note($"{Human.Count(count, "picture", "pictures")} to add. Type to find a queue, or a new name to make one; ↑ ↓ choose, Enter adds."));
+        var box = new TextBox { Text = "", Padding = new Thickness(32, 0, 10, 0), Height = 36 };
+        var boxWrap = new Grid { Margin = new Thickness(0, 6, 0, 8) };
+        boxWrap.Children.Add(Ui.WithHint(box, "      Find or name a queue…"));
+        boxWrap.Children.Add(new TextBlock { Text = "\uE721", FontFamily = Ui.Icons, FontSize = 12, Foreground = Ui.R("Faint"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 1, 0, 0), IsHitTestVisible = false });
+        panel.Children.Add(boxWrap);
+        var list = new StackPanel();
+        var scroll = new ScrollViewer { Content = list, MaxHeight = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        panel.Children.Add(scroll);
+        var rows = new List<(Border row, Func<long> choose)>();
+        int sel = 0;
+
+        void Mark()
+        {
+            for (int k = 0; k < rows.Count; k++) rows[k].row.Background = k == sel ? Ui.R("Raised2") : Brushes.Transparent;
+            if (sel >= 0 && sel < rows.Count) rows[sel].row.BringIntoView();
+        }
+        Border Row(string glyph, string name, string right, Func<long> choose, bool accent = false)
+        {
+            var dp = new DockPanel();
+            var g = new TextBlock { Text = glyph, FontFamily = Ui.Icons, FontSize = 12, Width = 24, Foreground = accent ? Ui.R("Accent") : Ui.R("Sec"), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(g, Dock.Left); dp.Children.Add(g);
+            var c = new TextBlock { Text = right, Foreground = Ui.R("Faint"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), FontSize = 12 };
+            DockPanel.SetDock(c, Dock.Right); dp.Children.Add(c);
+            dp.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = accent ? Ui.R("Accent") : Ui.R("Text") });
+            var b = new Border { Child = dp, Height = 34, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6), Cursor = Cursors.Hand, Background = Brushes.Transparent };
+            int index = rows.Count;
+            b.MouseEnter += (_, _) => { sel = index; Mark(); };
+            b.MouseLeftButtonUp += (_, _) => { pick = choose(); Dialog.CloseFor(b); };
+            rows.Add((b, choose));
+            return b;
+        }
+        long Make(string n) => queues.FirstOrDefault(q => q.Name.Equals(n, StringComparison.OrdinalIgnoreCase))?.Id ?? _db.AddQueue(n, Path.Combine(_settings.DownloadsDir, FileNames.Safe(n)));
+
         void Fill()
         {
-            list.Children.Clear();
-            string f = find.Text.Trim();
-            foreach (var q in queues.Where(q => f.Length == 0 || q.Name.Contains(f, StringComparison.OrdinalIgnoreCase)))
+            list.Children.Clear(); rows.Clear();
+            string f = box.Text.Trim();
+            var exact = queues.FirstOrDefault(q => q.Name.Equals(f, StringComparison.OrdinalIgnoreCase));
+            if (f.Length > 0 && exact is null) list.Children.Add(Row("\uE710", $"Make the queue \"{f}\"", "new", () => Make(f), accent: true));
+            var matches = queues.Where(q => f.Length == 0 || q.Name.Contains(f, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(q => exact is not null && q.Id == exact.Id).ThenByDescending(q => q.Name.StartsWith(f, StringComparison.OrdinalIgnoreCase)).ThenByDescending(q => q.Pinned).ThenByDescending(q => q.Created).ToList();
+            foreach (var q in matches)
             {
-                var row = new DockPanel();
-                var pin = new TextBlock { Text = q.Pinned ? "\uE718" : "", FontFamily = Ui.Icons, FontSize = 12, Width = 18, Foreground = Ui.R("Sec"), VerticalAlignment = VerticalAlignment.Center };
-                DockPanel.SetDock(pin, Dock.Left); row.Children.Add(pin);
-                var c = new TextBlock { Text = Human.Count(q.Count, "item", "items"), Foreground = Ui.R("Faint"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
-                DockPanel.SetDock(c, Dock.Right); row.Children.Add(c);
-                row.Children.Add(new TextBlock { Text = q.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-                var b = new Button { Content = row, Style = Ui.S("Ghost"), HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(6, 4, 6, 4) };
                 long id = q.Id;
-                b.Click += (_, _) => { pick = id; Dialog.CloseFor(b); };
-                list.Children.Add(b);
+                list.Children.Add(Row(q.Pinned ? "\uE718" : "\uE8FD", q.Name, Human.Count(q.Count, "item", "items"), () => id));
             }
-            if (queues.Count == 0) list.Children.Add(Ui.Note("No queues yet: name a new one above."));
+            if (queues.Count == 0 && f.Length == 0) list.Children.Add(Ui.Note("No queues yet: type a name and press Enter to make one."));
+            sel = 0; Mark();
         }
-        find.TextChanged += (_, _) => Fill();
-        Fill();
-        make.Click += (_, _) =>
+        box.TextChanged += (_, _) => Fill();
+        box.PreviewKeyDown += (_, e) =>
         {
-            string n = newName.Text.Trim();
-            if (n.Length == 0) { newName.Focus(); return; }
-            var existing = queues.FirstOrDefault(q => q.Name.Equals(n, StringComparison.OrdinalIgnoreCase));
-            pick = existing?.Id ?? _db.AddQueue(n, Path.Combine(_settings.DownloadsDir, FileNames.Safe(n)));
-            Dialog.CloseFor(make);
+            if (e.Key == Key.Down) { if (rows.Count > 0) { sel = Math.Min(rows.Count - 1, sel + 1); Mark(); } e.Handled = true; }
+            else if (e.Key == Key.Up) { if (rows.Count > 0) { sel = Math.Max(0, sel - 1); Mark(); } e.Handled = true; }
+            else if (e.Key == Key.Enter)
+            {
+                string f = box.Text.Trim();
+                var exact = queues.FirstOrDefault(q => q.Name.Equals(f, StringComparison.OrdinalIgnoreCase));
+                if (exact is not null && (sel == 0 || rows.Count == 0)) pick = exact.Id;
+                else if (sel >= 0 && sel < rows.Count) pick = rows[sel].choose();
+                else if (f.Length > 0) pick = Make(f);
+                else return;
+                e.Handled = true;
+                Dialog.CloseFor(box);
+            }
         };
-        newName.KeyDown += (_, e) => { if (e.Key == Key.Enter) { make.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); e.Handled = true; } };
-        Dialog.Custom(this, "Add to a queue", panel, "Close", null);
+        Fill();
+        box.Loaded += (_, _) => { box.Focus(); Keyboard.Focus(box); };
+        Dialog.Custom(this, "Add to a queue", panel, null, "Cancel");
         return pick;
     }
 
@@ -323,6 +352,8 @@ public partial class MainWindow
             _lastResult = $"Saved {Path.GetFileName(path)} ({Human.Size(new FileInfo(path).Length)})";
             Toast(_lastResult);
             View.InvalidateVisual();
+            Remember(new HistoryEntry { Kind = HistoryKind.Download, Title = Path.GetFileName(path), Detail = Path.GetDirectoryName(path) ?? "", Key = p.Key, Post = p, Data = path });
+            if (_settings.FavouriteOnSave) FavouriteQuietly(new() { p });
         }
         catch (Exception e) { job.Finish(); Toast("The download failed: " + e.Message, true); AppLog.Error($"Saving {p.PageUrl} failed: {e.Message}"); }
         finally { _opFile = null; }
@@ -340,25 +371,53 @@ public partial class MainWindow
         long id = _db.AddQueue($"{_current?.Title ?? "Download"} ({DateTime.Now:d MMM HH:mm})", dlg.FolderName);
         _db.AddToQueue(id, entries.Select(e => e.Best));
         _downloader.Start(new[] { id });
+        if (_settings.FavouriteOnSave) FavouriteQuietly(entries.Select(e => e.Best).ToList());
         Toast($"Downloading {entries.Count:N0} pictures into {dlg.FolderName}.");
         RefreshQueuesSoon();
     }
 
     // ---- favourites ----
 
-    /// <summary>Favourites on your accounts, one at a time. Danbooru now; the other sites with favourites sync in a later version.</summary>
+    /// <summary>Favourites the pictures on your accounts: every site each one is on where Tsugi can favourite for you.</summary>
     private async Task Favourite(List<Entry> entries)
     {
-        var dan = entries.SelectMany(e => e.Copies).Where(c => c.Site == Site.Danbooru).ToList();
-        if (!_accounts[Site.Danbooru].SignedIn) { Toast("Sign in to Danbooru (Settings → Accounts) to favourite.", true); return; }
-        int done = 0, failed = 0;
-        foreach (var p in dan)
+        var posts = entries.SelectMany(e => e.Copies).ToList();
+        var can = posts.Where(p => _sites[p.Site].CanFavourite).ToList();
+        if (can.Count == 0)
         {
-            try { await ((DanbooruClient)_sites[Site.Danbooru]).FavouriteAsync(p.Id, CancellationToken.None); done++; _db.AddFavs(new[] { p }); }
-            catch (Exception e) { failed++; AppLog.Warn($"Favouriting Danbooru {p.Id}: {e.Message}"); }
+            Toast("Sign in to favourite: Settings → Accounts (Danbooru with its API key; Gelbooru and Zerochan through their websites).", true);
+            return;
         }
-        _marks.Refresh(); View.InvalidateVisual();
-        int notDan = entries.Count(e => e.Copies.All(c => c.Site != Site.Danbooru));
-        Toast($"Favourited {done:N0} on Danbooru" + (failed > 0 ? $", {failed} failed (see the log)" : "") + (notDan > 0 ? $". {notDan:N0} aren't on Danbooru: favouriting on the other sites comes with favourites sync." : "."), failed > 0);
+        var (done, failed) = await FavouriteAsync(can);
+        var sitesDone = can.Select(p => Sites.Name(p.Site)).Distinct();
+        int none = entries.Count(e => e.Copies.All(c => !_sites[c.Site].CanFavourite));
+        Toast($"Favourited {done:N0} on {string.Join(", ", sitesDone)}" + (failed > 0 ? $", {failed} failed (see the log)" : "") + (none > 0 ? $". {none:N0} are only on sites you aren't signed in to favourite on." : "."), failed > 0);
+    }
+
+    /// <summary>Favourites in the background (after a download or adding to a queue), saying only if something goes wrong.</summary>
+    private void FavouriteQuietly(List<Post> posts)
+    {
+        var can = posts.Where(p => _sites[p.Site].CanFavourite && !_marks.Favourited(p)).ToList();
+        if (can.Count == 0) return;
+        _ = FavouriteAsync(can).ContinueWith(t => { if (t.Exception is null && t.Result.failed > 0) Toast($"{t.Result.failed} couldn't be favourited (see the log).", true); }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    private async Task<(int done, int failed)> FavouriteAsync(List<Post> posts)
+    {
+        int done = 0, failed = 0;
+        foreach (var p in posts)
+        {
+            try
+            {
+                await _sites[p.Site].FavouriteAsync(p.Id, CancellationToken.None);
+                done++;
+                _db.AddFavs(new[] { p });
+                _marks.AddFav(p);
+                Remember(new HistoryEntry { Kind = HistoryKind.Favourite, Title = ShortTitle(p), Detail = Sites.Name(p.Site), Key = p.Key, Post = p });
+            }
+            catch (Exception e) { failed++; AppLog.Warn($"Favouriting {Sites.Name(p.Site)} {p.Id}: {e.Message}"); }
+        }
+        View.InvalidateVisual();
+        return (done, failed);
     }
 }

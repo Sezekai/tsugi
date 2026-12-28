@@ -24,6 +24,30 @@ public sealed class ViewState
     public LiveFeed? Feed;
     public CancellationTokenSource Cts = new();
     public bool IsSingleSaved => Draft is { Id: > 0 } && SearchIds.Count == 1;
+    /// <summary>all, category, many, saved, search, set, favourites.</summary>
+    public string Kind = "";
+    /// <summary>A set shown as it is (a pool, a parent and its children, one picture): no searching.</summary>
+    public List<Entry>? Fixed;
+    public string Subtitle = "";
+    public string TabTitle => Draft is { Id: > 0 } d ? d.Name : Title;
+
+    // what's loaded, kept while you're elsewhere so Back is instant
+    public bool Loaded;
+    public List<Entry> All = new();
+    public List<Post> Indexed = new();
+    public Dictionary<string, List<long>> IndexedFrom = new();
+    public Dictionary<string, long> IndexedAt = new();
+    public BlendResult? Shown;
+    public Dictionary<Site, int?> Counts = new();
+    public Dictionary<Site, string> How = new();
+
+    /// <summary>Lets go of the loaded posts (they're read again when you come back).</summary>
+    public void Unload()
+    {
+        if (Fixed is not null) return;
+        Loaded = false; All = new(); Indexed = new(); IndexedFrom = new(); IndexedAt = new(); Shown = null;
+        Cts.Cancel(); Cts = new(); Feed = null;
+    }
 }
 
 public partial class MainWindow
@@ -31,9 +55,15 @@ public partial class MainWindow
     private ViewState? _current;
     private List<SavedSearch> _searches = new();
     private List<Category> _categories = new();
-    private List<Entry> _allEntries = new();
-    private Dictionary<string, long> _indexedAt = new();
-    private BlendResult? _shown;
+    // the current view's loaded posts (each view keeps its own)
+    private static readonly ViewState NoView = new();
+    private List<Entry> _allEntries { get => (_current ?? NoView).All; set => (_current ?? NoView).All = value; }
+    private Dictionary<string, long> _indexedAt { get => (_current ?? NoView).IndexedAt; set => (_current ?? NoView).IndexedAt = value; }
+    private BlendResult? _shown { get => _current?.Shown; set { if (_current is not null) _current.Shown = value; } }
+    private List<Post> _indexed { get => (_current ?? NoView).Indexed; set => (_current ?? NoView).Indexed = value; }
+    private Dictionary<string, List<long>> _indexedFrom { get => (_current ?? NoView).IndexedFrom; set => (_current ?? NoView).IndexedFrom = value; }
+    private Dictionary<Site, int?> _counts => (_current ?? NoView).Counts;
+    private Dictionary<Site, string> _how => (_current ?? NoView).How;
     private readonly HashSet<string> _ticked = new();
     private int _tickAnchor = -1;
     private readonly DispatcherTimer _reloadTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
@@ -51,6 +81,7 @@ public partial class MainWindow
         View.ShowBadges = _settings.ShowSiteBadges;
         View.OffsetChanged += SyncScrollBar;
         View.Activated += i => OpenViewer(i);
+        View.MiddleClicked += i => OpenViewer(i, newTab: true);
         View.Clicked += OnTileClick;
         View.ContextRequested += OnTileContext;
         View.TileSizeChanged += s => { _settings.TileSize = s; SizeSlider.Value = s; _settings.Save(); };
@@ -61,30 +92,28 @@ public partial class MainWindow
         SizeSlider.Value = _settings.TileSize;
         (_settings.Layout switch { "Grid" => LayGrid, "List" => LayList, _ => LayMasonry }).IsChecked = true;
         _reloadTimer.Tick += (_, _) => { _reloadTimer.Stop(); Combine(keepPosition: true); };
-        _seenTimer.Tick += (_, _) => { FlushSeen(); };
+        _seenTimer.Tick += (_, _) => FlushSeen();
         _seenTimer.Start();
         ApplySidebar();
     }
 
-    private void FlushSeen()
+    private void FlushSeen(bool wait = false)
     {
-        try { _marks.Flush(); } catch (Exception e) { AppLog.Warn("Couldn't save what you've seen: " + e.Message); }
+        var t = Task.Run(() => { try { _marks.Flush(); } catch (Exception e) { AppLog.Warn("Couldn't save what you've seen: " + e.Message); } });
+        if (wait) t.Wait(5000);
         if (_seenChanged) { _seenChanged = false; RefreshSideSoon(); }
     }
     private bool _seenChanged;
 
     private void StartBrowse()
     {
+        StartTabs();
         RefreshSearches();
-        if (_searches.Count > 0) OpenAll();
-        else ShowEmptyStart();
+        OpenAll();
     }
 
     private void ShowEmptyStart()
     {
-        _current = new ViewState { Title = "Search" };
-        View.SetItems(new(), false);
-        BuildSiteStrip();
         ShowEmpty("\uE721", "Search for an artist, a character or any tags: every site's results come back blended together. Save a search as a tag to keep it, or import the searches you already have.",
             ("Import searches…", () => ShowScreen("Import"), true), ("Focus the search box", () => { SearchBox.Focus(); }, false));
     }
@@ -130,22 +159,20 @@ public partial class MainWindow
         string q = SideSearch.Text.Trim();
         SideHint.Visibility = q.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         SideSortBtn.Content = "Sort: " + _sideSort + " ▾";
-        SideList.Children.Clear(); SideTop.Children.Clear();
+        SideTop.Children.Clear();
         int totalNew = fresh.Values.Sum();
 
         SideTop.Children.Add(SideRow(null, "All saved tags", _searches.Count.ToString("N0"), totalNew, _current?.IsAll == true, null,
-            () => OpenAll(), null, tip: "Every saved tag in one blended view"));
-
-        if (_categories.Count > 0)
+            e => OpenAll(WantsNewTab(e)), null, tip: "Every saved tag in one blended view (middle-click or Ctrl+click: new tab)"));
+        var favRow = SideRow(null, "Favourites", "", 0, _current?.Kind == "favourites", null, e => OpenFavourites(WantsNewTab(e)), null, tip: "Your favourites on your accounts, blended");
+        SideTop.Children.Add(favRow);
+        foreach (var c in _categories)
         {
-            foreach (var c in _categories)
-            {
-                var members = _searches.Where(s => s.Categories.Contains(c.Id)).ToList();
-                int n = members.Sum(m => fresh.GetValueOrDefault(m.Id));
-                var cat = c;
-                SideTop.Children.Add(SideRow(null, c.Name, members.Count.ToString("N0"), n, _current?.CategoryId == c.Id, c.Colour,
-                    () => OpenCategory(cat), anchor => CategoryMenu(anchor, cat), tip: $"Every saved tag in {c.Name}, blended"));
-            }
+            var members = _searches.Where(s => s.Categories.Contains(c.Id)).ToList();
+            int n = members.Sum(m => fresh.GetValueOrDefault(m.Id));
+            var cat = c;
+            SideTop.Children.Add(SideRow(null, c.Name, members.Count.ToString("N0"), n, _current?.CategoryId == c.Id, c.Colour,
+                e => OpenCategory(cat, WantsNewTab(e)), anchor => CategoryMenu(anchor, cat), tip: $"Every saved tag in {c.Name}, blended"));
         }
 
         IEnumerable<SavedSearch> list = _searches.Where(s => q.Length == 0 || s.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || s.Queries.Values.SelectMany(x => x).Any(x => x.Contains(q, StringComparison.OrdinalIgnoreCase)));
@@ -159,33 +186,59 @@ public partial class MainWindow
         list = list.OrderByDescending(s => s.Pinned);
         var shown = list.ToList();
         SideCount.Text = q.Length == 0 ? Human.Count(_searches.Count, "saved tag", "saved tags") : $"{shown.Count:N0} of {_searches.Count:N0}";
-        foreach (var s in shown)
-        {
-            var ss = s;
-            string detail = s.LiveOnly ? "live" : _indexer.Current?.Search == s.Id ? "indexing…" : _indexer.IsBusyWith(s.Id) ? "waiting" : counts.GetValueOrDefault(s.Id).ToString("N0");
-            bool on = _current?.SearchIds.Contains(s.Id) == true && _current.CategoryId is null && !_current.IsAll;
-            SideList.Children.Add(SideRow(s.Pinned ? "\uE718" : null, s.Name, detail, fresh.GetValueOrDefault(s.Id), on, null,
-                () =>
-                {
-                    if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { if (!_sideMulti.Add(ss.Id)) _sideMulti.Remove(ss.Id); if (_current?.SearchIds is { Count: > 0 } cur && !_sideMulti.Any()) _sideMulti.UnionWith(cur); _sideMulti.Add(ss.Id); OpenMany(_sideMulti.ToList()); }
-                    else { _sideMulti.Clear(); _sideMulti.Add(ss.Id); OpenSaved(ss); }
-                },
-                anchor => SearchMenu(anchor, ss),
-                tip: string.Join("\n", Sites.All.Where(x => ss.Queries.ContainsKey(x)).Select(x => $"{Sites.Name(x)}: {string.Join(" | ", ss.Queries[x])}{(ss.Off.Contains(x) ? " (off)" : "")}"))));
-        }
+        var sv = SideList.Scroller; double off = sv?.VerticalOffset ?? 0;
         if (_searches.Count == 0)
-            SideList.Children.Add(Ui.Note("No saved tags yet. Search, then press Save as tag; or import the searches you have (the import button above)."));
+            SideList.Set(new[] { 0 }, _ => Ui.Note("No saved tags yet. Search, then press Save as tag; or import the searches you have (the import button above)."));
+        else
+            SideList.Set(shown, ss =>
+            {
+                string detail = ss.LiveOnly ? "live" : _indexer.Current?.Search == ss.Id ? "indexing…" : _indexer.IsBusyWith(ss.Id) ? "waiting" : _countCache.GetValueOrDefault(ss.Id).ToString("N0");
+                bool on = _current?.SearchIds.Contains(ss.Id) == true && _current.CategoryId is null && !_current.IsAll;
+                return SideRow(ss.Pinned ? "\uE718" : null, ss.Name, detail, _newCache.GetValueOrDefault(ss.Id), on, null,
+                    e =>
+                    {
+                        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && e?.ChangedButton == MouseButton.Left)
+                        {
+                            // Shift+click blends several saved tags together
+                            if (_sideMulti.Count == 0 && _current?.SearchIds is { Count: > 0 } cur) _sideMulti.UnionWith(cur);
+                            if (!_sideMulti.Add(ss.Id)) _sideMulti.Remove(ss.Id);
+                            if (_sideMulti.Count > 0) OpenMany(_sideMulti.ToList());
+                        }
+                        else { _sideMulti.Clear(); OpenSaved(ss, WantsNewTab(e)); }
+                    },
+                    anchor => SearchMenu(anchor, ss),
+                    tip: string.Join("\n", Sites.All.Where(x => ss.Queries.ContainsKey(x)).Select(x => $"{Sites.Name(x)}: {string.Join(" | ", ss.Queries[x])}{(ss.Off.Contains(x) ? " (off)" : "")}")) + "\n\nMiddle-click or Ctrl+click: open in a new tab · Shift+click: blend with the others");
+            });
+        if (sv is not null && off > 0) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => sv.ScrollToVerticalOffset(off));
         SetRailBadge("Browse", 0);
+    }
+
+    /// <summary>Which row is lit up follows the view, without rebuilding the list.</summary>
+    private void UpdateSideHighlight()
+    {
+        BuildSideTopOnly();
+        if (SideList.ItemsSource is System.Collections.IList l && l.Count > 0) { var sv = SideList.Scroller; double off = sv?.VerticalOffset ?? 0; SideList.ItemsSource = null; SideList.ItemsSource = l; if (sv is not null) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => sv.ScrollToVerticalOffset(off)); }
+    }
+
+    private void BuildSideTopOnly()
+    {
+        int i = 0;
+        foreach (var r in SideTop.Children.OfType<Border>())
+        {
+            bool on = i == 0 ? _current?.IsAll == true : i == 1 ? _current?.Kind == "favourites" : _current?.CategoryId == _categories.ElementAtOrDefault(i - 2)?.Id;
+            if (r.Child is DockPanel dp && dp.Children.OfType<TextBlock>().LastOrDefault() is { } name) name.Foreground = on ? Ui.R("Accent") : Ui.R("Text");
+            i++;
+        }
     }
 
     /// <summary>One line of the sidebar: the name, then how many (faint) and how many are new (+12 in the accent). The chosen
     /// one is in the accent; hovering lifts the row. Rows reach 8 px past the text on both sides so names line up with the labels.</summary>
-    private FrameworkElement SideRow(string? glyph, string name, string detail, int fresh, bool on, string? dot, Action click, Action<FrameworkElement>? menu, string? tip = null)
+    private FrameworkElement SideRow(string? glyph, string name, string detail, int fresh, bool on, string? dot, Action<MouseButtonEventArgs?> click, Action<FrameworkElement>? menu, string? tip = null)
     {
         var row = new DockPanel { LastChildFill = true };
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (detail.Length > 0) right.Children.Add(new TextBlock { Text = detail, Foreground = Ui.R("Faint"), FontSize = 12, Margin = new Thickness(8, 0, 0, 0), Typography = { NumeralAlignment = FontNumeralAlignment.Tabular } });
         if (fresh > 0) right.Children.Add(new TextBlock { Text = "+" + (fresh > 9999 ? "9,999" : fresh.ToString("N0")), Foreground = Ui.R("Accent"), FontSize = 12, Margin = new Thickness(8, 0, 0, 0), ToolTip = $"{fresh:N0} new since you last looked", Typography = { NumeralAlignment = FontNumeralAlignment.Tabular } });
-        right.Children.Insert(0, new TextBlock { Text = detail, Foreground = Ui.R("Faint"), FontSize = 12, Margin = new Thickness(8, 0, 0, 0), Typography = { NumeralAlignment = FontNumeralAlignment.Tabular } });
         DockPanel.SetDock(right, Dock.Right); row.Children.Add(right);
         if (dot is not null) { var d = new Ellipse(); d.Width = d.Height = 7; d.Fill = Ui.Brush(dot); d.Margin = new Thickness(0, 1, 9, 0); d.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(d, Dock.Left); row.Children.Add(d); }
         if (glyph is not null) { var g = new TextBlock { Text = glyph, FontFamily = Ui.Icons, FontSize = 10, Foreground = Ui.R("Faint"), Margin = new Thickness(0, 1, 7, 0), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(g, Dock.Left); row.Children.Add(g); }
@@ -193,7 +246,7 @@ public partial class MainWindow
         var b = new Border { Child = row, Height = (double)FindResource("Rh") + 2, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(-8, 0, -8, 0), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = tip };
         b.MouseEnter += (_, _) => b.Background = Ui.R("Raised");
         b.MouseLeave += (_, _) => b.Background = Brushes.Transparent;
-        b.MouseLeftButtonUp += (_, _) => click();
+        b.MouseUp += (_, e) => { if (e.ChangedButton is MouseButton.Left or MouseButton.Middle) { click(e); e.Handled = true; } };
         if (menu is not null) b.MouseRightButtonUp += (_, e) => { menu(b); e.Handled = true; };
         return b;
     }
@@ -217,6 +270,7 @@ public partial class MainWindow
         var menu = new ContextMenu();
         void Add(string label, Action a) { var mi = new MenuItem { Header = label }; mi.Click += (_, _) => a(); menu.Items.Add(mi); }
         Add("Open", () => OpenSaved(s));
+        Add("Open in a new tab", () => OpenSaved(s, true));
         Add("Edit…", () => EditSearch(s));
         var cats = new MenuItem { Header = "Categories" };
         foreach (var c in _categories)
@@ -251,6 +305,7 @@ public partial class MainWindow
         var menu = new ContextMenu();
         void Add(string label, Action a) { var mi = new MenuItem { Header = label }; mi.Click += (_, _) => a(); menu.Items.Add(mi); }
         Add("Open", () => OpenCategory(c));
+        Add("Open in a new tab", () => OpenCategory(c, true));
         Add("Rename…", () => { if (Ui.Ask(this, "Rename category", "A new name:", c.Name, "Rename", t => t.Trim().Length == 0 ? "Give it a name." : null) is { } n) { c.Name = n.Trim(); _db.SaveCategory(c); RefreshSearches(); } });
         Add("Colour…", () => Ui.PickColour(anchor, c.Colour, h => { c.Colour = h; _db.SaveCategory(c); RefreshSearches(); }));
         Add("Move up", () => MoveCategory(c, -1));
@@ -298,20 +353,31 @@ public partial class MainWindow
 
     // ---- opening views ----
 
-    private void Open(ViewState v)
+    /// <summary>Goes to a view in this tab (Back returns to where you were).</summary>
+    private void Open(ViewState v, bool newTab = false) => Go(v, newTab);
+
+    /// <summary>Makes a view the one on screen: its header, its strip and its tiles (at once if it's loaded, else it loads).</summary>
+    private void ActivateView(ViewState v)
     {
-        _current?.Cts.Cancel();
+        if (_current is { } old && old != v) { old.Cts.Cancel(); old.Cts = new(); }
         _current = v;
         _ticked.Clear(); UpdateTickBar();
-        SearchBox.Text = v.Draft is { } d ? DisplayQuery(d) : "";
+        _loadGen++;
+        _readingIndex = false;
+        SearchBox.Text = v.Draft is { } d && v.Kind != "favourites" ? DisplayQuery(d) : "";
         SaveTagText.Text = v.IsSingleSaved ? "Update tag" : "Save as tag";
-        SaveTagBtn.IsEnabled = v.Draft is not null;
+        SaveTagBtn.Visibility = v.Draft is not null && v.Kind != "favourites" ? Visibility.Visible : Visibility.Collapsed;
+        ShowHeader(true);
         BuildSiteStrip();
         UpdateSortText(); UpdateChips();
-        BuildSide();
-        _allEntries = new(); _indexed = new(); _indexedFrom = new();
-        View.SetItems(new(), false);
-        Reload(keepPosition: false, rebuild: true);
+        UpdateSideHighlight();
+        Empty.Visibility = Visibility.Collapsed;
+        if (v.Loaded) ApplyView(false);
+        else
+        {
+            View.SetItems(new(), false);
+            Reload(keepPosition: false, rebuild: true);
+        }
     }
 
     /// <summary>What the search box shows for a search: the words used on most sites.</summary>
@@ -322,25 +388,37 @@ public partial class MainWindow
         return Sites.TitleCaseTags(first.s) ? TagText.ToSnake(first.q) : first.q;
     }
 
-    private void OpenAll() => Open(new ViewState { Title = "All saved tags", IsAll = true, SearchIds = _searches.Select(s => s.Id).ToList(), Sort = _settings.DefaultSort.ToList() });
+    private ViewState AllView() => new() { Kind = "all", Title = "All saved tags", IsAll = true, SearchIds = _searches.Select(s => s.Id).ToList(), Sort = _settings.DefaultSort.ToList() };
+    private void OpenAll(bool newTab = false) => Open(AllView(), newTab);
 
-    private void OpenCategory(Category c) => Open(new ViewState { Title = c.Name, CategoryId = c.Id, SearchIds = _searches.Where(s => s.Categories.Contains(c.Id)).Select(s => s.Id).ToList(), Sort = _settings.DefaultSort.ToList() });
+    private void OpenCategory(Category c, bool newTab = false) => Open(new ViewState { Kind = "category", Title = c.Name, CategoryId = c.Id, SearchIds = _searches.Where(s => s.Categories.Contains(c.Id)).Select(s => s.Id).ToList(), Sort = _settings.DefaultSort.ToList() }, newTab);
 
-    private void OpenMany(List<long> ids) => Open(new ViewState { Title = $"{ids.Count} saved tags", SearchIds = ids, Sort = _settings.DefaultSort.ToList() });
+    private void OpenMany(List<long> ids) => Open(new ViewState { Kind = "many", Title = $"{ids.Count} saved tags", SearchIds = ids, Sort = _settings.DefaultSort.ToList() });
 
-    private void OpenSaved(SavedSearch s)
+    private void OpenSaved(SavedSearch s, bool newTab = false)
     {
         var d = s.Clone();
-        Open(new ViewState { Title = s.Name, Draft = d, SearchIds = new() { s.Id }, Filters = d.Filters.Clone(), Sort = d.Sort.Count > 0 ? d.Sort.ToList() : _settings.DefaultSort.ToList() });
+        Open(new ViewState { Kind = "saved", Title = s.Name, Draft = d, SearchIds = new() { s.Id }, Filters = d.Filters.Clone(), Sort = d.Sort.Count > 0 ? d.Sort.ToList() : _settings.DefaultSort.ToList() }, newTab);
         // never indexed (or unfinished): index now, in front of anything else waiting
         if (!s.LiveOnly && _db.States(s.Id).Count == 0) _indexer.Enqueue(s.Id, first: true);
+        Remember(new HistoryEntry { Kind = HistoryKind.SavedTag, Title = s.Name, Key = s.Id.ToString(), Detail = string.Join(" · ", s.Queries.Where(kv => kv.Value.Count > 0).Select(kv => $"{Sites.Name(kv.Key)}: {string.Join(" | ", kv.Value)}")) });
+    }
+
+    /// <summary>Your favourites on every site Tsugi can read them from, blended like any other view.</summary>
+    private void OpenFavourites(bool newTab = false)
+    {
+        var d = new SavedSearch { Name = "Favourites" };
+        foreach (var c in _sites.All) if (c.FavouritesQuery is { } q && (c.Site != Site.Gelbooru || _accounts[c.Site].Key.Length > 0)) d.Queries[c.Site] = new() { q };
+        var v = new ViewState { Kind = "favourites", Title = "Favourites", Draft = d, Sort = new() { new SortLevel(SortKey.Posted, true) } };
+        Open(v, newTab);
     }
 
     /// <summary>A new search from the box: each site gets the tags in its own spelling, then the matcher looks for better matches.</summary>
-    private void RunSearch(string text)
+    private void RunSearch(string text, bool newTab = false)
     {
         text = text.Trim();
         if (text.Length == 0) return;
+        Remember(new HistoryEntry { Kind = HistoryKind.Search, Title = text, Key = text.ToLowerInvariant() });
         var d = new SavedSearch { Name = text };
         foreach (var s in Sites.All)
         {
@@ -353,29 +431,28 @@ public partial class MainWindow
         foreach (var off in _settings.DefaultOff) d.Off.Add(off);
         // a search that's already a saved tag opens it
         var same = _searches.FirstOrDefault(x => x.CanonicalTags().SetEquals(d.CanonicalTags()));
-        if (same is not null) { OpenSaved(same); Toast($"That's your saved tag \"{same.Name}\"."); return; }
-        Open(new ViewState { Title = text, Draft = d, Sort = _settings.DefaultSort.ToList() });
-        _ = AutoMatchAsync(d, text);
+        if (same is not null) { OpenSaved(same, newTab); Toast($"That's your saved tag \"{same.Name}\"."); return; }
+        var view = new ViewState { Kind = "search", Title = text, Draft = d, Sort = _settings.DefaultSort.ToList() };
+        Open(view, newTab);
+        _ = AutoMatchAsync(view, d, text);
     }
 
     /// <summary>Finds each site's spelling of the search (aliases, other names, Title Case), then searches again if any changed.</summary>
-    private async Task AutoMatchAsync(SavedSearch d, string text)
+    private async Task AutoMatchAsync(ViewState v, SavedSearch d, string text)
     {
-        var v = _current;
-        if (v is null || v.Draft != d) return;
-        _matching = true; BuildSiteStrip();
+        if (v.Draft != d) return;
+        if (_current == v) { _matching = true; BuildSiteStrip(); }
         try
         {
-            var m = await _matcher.MatchAllAsync(text, Site.Danbooru, v.Cts.Token);
-            if (_current != v) return;
+            var m = await _matcher.MatchAllAsync(text, Site.Danbooru, CancellationToken.None);
             bool changed = false;
             foreach (var (site, match) in m)
             {
-                _counts[site] = match.Count;
-                _how[site] = match.How;
+                v.Counts[site] = match.Count;
+                v.How[site] = match.How;
                 if (d.Queries.TryGetValue(site, out var qs) && qs.Count == 1 && qs[0] != match.Query && match.Count is > 0) { qs[0] = match.Query; changed = true; }
             }
-            if (changed) { Reload(keepPosition: false, rebuild: true); AppLog.Info("Each site's tags for this search: " + string.Join(" · ", d.Queries.Select(kv => $"{Sites.Name(kv.Key)} {string.Join(" | ", kv.Value)}"))); }
+            if (changed) { if (_current == v) Reload(keepPosition: false, rebuild: true); else v.Unload(); AppLog.Info("Each site's tags for this search: " + string.Join(" · ", d.Queries.Select(kv => $"{Sites.Name(kv.Key)} {string.Join(" | ", kv.Value)}"))); }
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { AppLog.Warn("Matching the search on each site didn't finish: " + e.Message); }
@@ -383,8 +460,6 @@ public partial class MainWindow
     }
 
     private bool _matching;
-    private readonly Dictionary<Site, int?> _counts = new();
-    private readonly Dictionary<Site, string> _how = new();
 
     // ---- loading and blending ----
 
@@ -393,6 +468,7 @@ public partial class MainWindow
     {
         var v = _current;
         if (v is null) return;
+        if (v.Fixed is not null) { _allEntries = v.Fixed; v.Loaded = true; ApplyView(keepPosition); return; }
         if (rebuild)
         {
             v.Feed = null;
@@ -436,8 +512,6 @@ public partial class MainWindow
 
     private int _loadGen;
     private bool _readingIndex;
-    private List<Post> _indexed = new();
-    private Dictionary<string, List<long>> _indexedFrom = new();
 
     /// <summary>Indexed posts plus whatever the live searches have loaded, blended (used when live results arrive).</summary>
     private void Combine(bool keepPosition)
@@ -446,6 +520,7 @@ public partial class MainWindow
         if (v is null) return;
         var posts = v.Feed is null ? _indexed : _indexed.Concat(v.Feed.Ready()).ToList();
         _allEntries = Blend.Merge(posts, _indexedFrom);
+        v.Loaded = true;
         ApplyView(keepPosition);
     }
 
@@ -464,6 +539,7 @@ public partial class MainWindow
         UpdateNote();
         if (res.Entries.Count == 0) ShowNothingFound(); else Empty.Visibility = Visibility.Collapsed;
         Loading.Visibility = _readingIndex || v.Feed is { AllDone: false } f && f.Status.Any(st => st.Loading) ? Visibility.Visible : Visibility.Collapsed;
+        RestorePosition();
     }
 
     private void ShowNothingFound()
@@ -471,7 +547,8 @@ public partial class MainWindow
         var v = _current!;
         bool loading = _readingIndex || v.Feed is { AllDone: false } || (v.SearchIds.Any(id => _indexer.IsBusyWith(id)));
         if (loading) { ShowEmpty("\uE895", "Loading from the sites…"); return; }
-        if (_allEntries.Count > 0) ShowEmpty("\uE71C", $"{_allEntries.Count:N0} posts, but none match the filters.", ("Clear the filters", () => { v.Filters = new FilterSet { ShowDeleted = v.Filters.ShowDeleted }; UpdateChips(); ApplyView(false); }, true));
+        if (v.Kind == "favourites" && v.Draft is { } fd && fd.Queries.Count == 0) ShowEmpty("\uEB51", "Sign in to your accounts (Settings → Accounts) to see your favourites here.", ("Open Settings", () => ShowScreen("Settings"), true));
+        else if (_allEntries.Count > 0) ShowEmpty("\uE71C", $"{_allEntries.Count:N0} posts, but none match the filters.", ("Clear the filters", () => { v.Filters = new FilterSet { ShowDeleted = v.Filters.ShowDeleted }; UpdateChips(); ApplyView(false); }, true));
         else if (v.IsAll && _searches.Count == 0) ShowEmptyStart();
         else if (v.SearchIds.Count == 0 && v.Draft is null) ShowEmpty("\uE8B7", "This category has no saved tags yet. Right-click a saved tag and choose Categories to add it.");
         else ShowEmpty("\uE721", "Nothing found. Check each site's tag in the strip above: a site whose tag finds nothing is shown in amber.");
@@ -553,27 +630,29 @@ public partial class MainWindow
 
             var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var s2 = site;
-            var dotBtn = new Border { Width = 18, Height = 18, Background = Brushes.Transparent, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(-4, 0, 3, 0),
+            // the switch turns the site on or off for this search
+            var sw = new CheckBox { Style = Ui.S("Switch"), IsChecked = !off, IsEnabled = qs.Count > 0, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 9, 0),
                 ToolTip = qs.Count == 0 ? $"Not searched on {Sites.Name(site)}: click the chip to add a tag" : switchedOff ? $"Turn {Sites.Name(site)} back on for this search" : $"Turn {Sites.Name(site)} off for this search" };
-            var dot = new Ellipse { Width = 7, Height = 7, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            if (off) { dot.Stroke = Ui.R("Faint"); dot.StrokeThickness = 1.2; } else dot.Fill = Ui.Brush(Sites.Colour(site));
-            dotBtn.Child = dot;
-            if (qs.Count > 0) dotBtn.MouseLeftButtonUp += (_, e) => { if (switchedOff) d.Off.Remove(s2); else d.Off.Add(s2); Reload(false, rebuild: true); BuildSiteStrip(); UpdateNote(); e.Handled = true; };
-            row.Children.Add(dotBtn);
+            sw.Click += (_, e) => { if (sw.IsChecked == true) d.Off.Remove(s2); else d.Off.Add(s2); Reload(false, rebuild: true); BuildSiteStrip(); UpdateNote(); e.Handled = true; };
+            sw.PreviewMouseLeftButtonUp += (_, e) => e.Handled = false;
+            row.Children.Add(sw);
+            var dot = new Ellipse { Width = 7, Height = 7, Fill = off ? Ui.R("Faint") : Ui.Brush(Sites.Colour(site)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 7, 0) };
+            row.Children.Add(dot);
             row.Children.Add(new TextBlock { Text = Sites.Name(site), Foreground = off ? Ui.R("Faint") : Ui.R("Text"), VerticalAlignment = VerticalAlignment.Center });
             string label = qs.Count == 0 ? "not searched" : switchedOff ? "off" : string.Join(" | ", qs);
             row.Children.Add(new TextBlock { Text = label, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 240, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = problem ? Ui.R("Warn") : Ui.R("Faint") });
-            string countText = off ? "" : err is not null ? "problem" : loading ? "…" : count is int c ? c.ToString("N0") : "";
+            bool signIn = err is not null && (err.Contains("API key", StringComparison.OrdinalIgnoreCase) || err.Contains("user name", StringComparison.OrdinalIgnoreCase) || err.Contains("sign in", StringComparison.OrdinalIgnoreCase));
+            string countText = off ? "" : signIn ? "needs sign-in" : err is not null ? "problem" : loading ? "…" : count is int c ? c.ToString("N0") : "";
             if (countText.Length > 0) row.Children.Add(new TextBlock { Text = countText, Foreground = problem ? Ui.R("Warn") : Ui.R("Sec"), Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Typography = { NumeralAlignment = FontNumeralAlignment.Tabular } });
             var chip = new Border
             {
                 Child = row, Background = Brushes.Transparent, BorderBrush = problem ? Ui.R("Warn") : Ui.R("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
-                Height = 28, Padding = new Thickness(10, 0, 12, 0), Margin = new Thickness(0, 0, 8, 8), Cursor = Cursors.Hand,
+                Height = 30, Padding = new Thickness(8, 0, 12, 0), Margin = new Thickness(0, 0, 8, 8), Cursor = Cursors.Hand,
                 ToolTip = (err ?? (zero ? $"{Sites.Name(site)} finds nothing for this. Click to correct the tag for {Sites.Name(site)}." : $"Click to change {Sites.Name(site)}'s tags for this search")) + (_how.TryGetValue(site, out var how) ? $"\nFound by: {how}" : "") + (status.Sum(x => x.Hidden) is int h and > 0 ? $"\n{h:N0} posts are hidden from your account by {Sites.Name(site)}." : ""),
             };
             chip.MouseEnter += (_, _) => chip.Background = Ui.R("Raised");
             chip.MouseLeave += (_, _) => chip.Background = Brushes.Transparent;
-            chip.MouseLeftButtonUp += (_, e) => { if (!e.Handled) EditSiteTags(chip, d, s2); };
+            chip.MouseLeftButtonUp += (_, e) => { if (e.OriginalSource is DependencyObject o && FindParent<CheckBox>(o) is not null) return; EditSiteTags(chip, d, s2); };
             SiteStrip.Children.Add(chip);
         }
         if (d.Extra.Length > 0) SiteStrip.Children.Add(Ui.Chip("All sites: " + d.Extra, () => { d.Extra = ""; Reload(false, true); BuildSiteStrip(); }));
@@ -609,6 +688,12 @@ public partial class MainWindow
                 var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
                 var x = Ui.IconBtn("\uE711", () => { qs.Remove(q); Rebuild(); Changed(); }, "Remove this tag for " + Sites.Name(site));
                 DockPanel.SetDock(x, Dock.Right); row.Children.Add(x);
+                // how many posts it has there (read once, then remembered)
+                var cnt = new TextBlock { Text = _tagCounts.TryGetValue((site, q), out var known) ? Count(known) : "…", Foreground = Ui.R("Sec"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 6, 0), Typography = { NumeralAlignment = FontNumeralAlignment.Tabular }, ToolTip = $"Posts on {Sites.Name(site)}" };
+                DockPanel.SetDock(cnt, Dock.Right); row.Children.Add(cnt);
+                if (!_tagCounts.ContainsKey((site, q)))
+                    _ = Task.Run(async () => { int? n = null; try { n = await _sites[site].CountAsync(q, CancellationToken.None); } catch { } return n; })
+                        .ContinueWith(t => { _tagCounts[(site, q)] = t.Result; cnt.Text = Count(t.Result); }, TaskScheduler.FromCurrentSynchronizationContext());
                 row.Children.Add(new TextBlock { Text = q, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
                 list.Children.Add(row);
             }
@@ -619,11 +704,11 @@ public partial class MainWindow
         stack.Children.Add(list);
         var box = new TextBox { ToolTip = "Type a tag; suggestions come from " + Sites.Name(site) };
         var sugg = new StackPanel();
-        var replace = new CheckBox { Content = "Replace the tags above (instead of adding)", Margin = new Thickness(0, 6, 0, 0), IsChecked = false };
+        var addAlong = new CheckBox { Content = "Add alongside the tags above (instead of replacing them)", Margin = new Thickness(0, 8, 0, 0), IsChecked = false };
         void Use(string tag)
         {
             var qs = d.Queries.TryGetValue(site, out var l) ? l : (d.Queries[site] = new());
-            if (replace.IsChecked == true) qs.Clear();
+            if (addAlong.IsChecked != true) qs.Clear();
             if (!qs.Contains(tag)) qs.Add(tag);
             d.Off.Remove(site);
             box.Text = ""; sugg.Children.Clear();
@@ -662,7 +747,7 @@ public partial class MainWindow
         boxWrap.Margin = new Thickness(0, 8, 0, 0);
         stack.Children.Add(boxWrap);
         stack.Children.Add(sugg);
-        stack.Children.Add(replace);
+        stack.Children.Add(addAlong);
         var auto = Ui.Btn("Find this site's tag automatically", async () =>
         {
             string from = SearchBox.Text.Trim().Length > 0 ? SearchBox.Text.Trim() : d.Name;
@@ -680,6 +765,9 @@ public partial class MainWindow
         box.Focus();
     }
 
+    private readonly Dictionary<(Site, string), int?> _tagCounts = new();
+    private static string Count(int? n) => n is int v ? v.ToString("N0") : "?";
+
     public static Brush KindBrush(TagKind k) => k switch
     {
         TagKind.Artist => Ui.Brush("#f2a65a"), TagKind.Copyright => Ui.Brush("#c38bf0"), TagKind.Character => Ui.Brush("#52d39a"), TagKind.Meta => Ui.Brush("#f2e05a"), _ => Ui.R("Text"),
@@ -687,56 +775,91 @@ public partial class MainWindow
 
     // ---- search box ----
 
-    private void OnSearchClick(object s, RoutedEventArgs e) { if (_screen != "Browse") ShowScreen("Browse"); RunSearch(SearchBox.Text); }
+    private void OnSearchClick(object s, RoutedEventArgs e) { CloseSuggestions(); if (_screen != "Browse") ShowScreen("Browse"); RunSearch(SearchBox.Text, Keyboard.Modifiers.HasFlag(ModifierKeys.Control)); }
+
+    /// <summary>In the search box: ↓ ↑ move through the suggestions (the box keeps the keys), Enter or Tab uses the chosen one,
+    /// Enter with none chosen searches (Ctrl+Enter: in a new tab), Esc closes the suggestions, then leaves the box.</summary>
     private void OnSearchKey(object s, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter) { _suggestPop?.SetCurrentValue(Popup.IsOpenProperty, false); if (_screen != "Browse") ShowScreen("Browse"); RunSearch(SearchBox.Text); View.Focus(); e.Handled = true; }
-        else if (e.Key == Key.Escape) { _suggestPop?.SetCurrentValue(Popup.IsOpenProperty, false); View.Focus(); e.Handled = true; }
-        else if (e.Key == Key.Down && _suggestList?.Children.Count > 0) { (_suggestList.Children[0] as Button)?.Focus(); e.Handled = true; }
+        bool open = _suggestPop?.IsOpen == true && _suggestRows.Count > 0;
+        if (e.Key == Key.Down && open) { _suggestSel = Math.Min(_suggestRows.Count - 1, _suggestSel + 1); MarkSuggestion(); e.Handled = true; }
+        else if (e.Key == Key.Up && open) { _suggestSel = Math.Max(-1, _suggestSel - 1); MarkSuggestion(); e.Handled = true; }
+        else if ((e.Key == Key.Enter || e.Key == Key.Tab) && open && _suggestSel >= 0) { UseSuggestion(_suggestRows[_suggestSel].name); e.Handled = true; }
+        else if (e.Key == Key.Enter)
+        {
+            CloseSuggestions();
+            if (_screen != "Browse") ShowScreen("Browse");
+            RunSearch(SearchBox.Text, Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+            View.Focus(); e.Handled = true;
+        }
+        else if (e.Key == Key.Escape) { if (open) CloseSuggestions(); else View.Focus(); e.Handled = true; }
     }
 
     private CancellationTokenSource? _suggestCts;
     private Popup? _suggestPop;
     private StackPanel? _suggestList;
+    private readonly List<(Border row, string name)> _suggestRows = new();
+    private int _suggestSel = -1;
+
+    private void CloseSuggestions() { _suggestCts?.Cancel(); if (_suggestPop is not null) _suggestPop.IsOpen = false; }
+
+    private void MarkSuggestion()
+    {
+        for (int k = 0; k < _suggestRows.Count; k++) _suggestRows[k].row.Background = k == _suggestSel ? Ui.R("Raised2") : Brushes.Transparent;
+    }
+
+    private void UseSuggestion(string name)
+    {
+        var words = SearchBox.Text.Split(' ').ToList();
+        words[^1] = name;
+        _ignoreTyping = true;
+        SearchBox.Text = string.Join(" ", words) + " ";
+        _ignoreTyping = false;
+        SearchBox.CaretIndex = SearchBox.Text.Length;
+        CloseSuggestions();
+        SearchBox.Focus();
+    }
+    private bool _ignoreTyping;
 
     /// <summary>Danbooru's suggestions for the last word typed (with post counts), so tags are spelt right.</summary>
     private async void OnSearchTyped(object s, TextChangedEventArgs e)
     {
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         _suggestCts?.Cancel();
-        if (!SearchBox.IsKeyboardFocusWithin) return;
+        if (_ignoreTyping || !SearchBox.IsKeyboardFocusWithin) return;
         string text = SearchBox.Text;
         string last = text.Split(' ').LastOrDefault() ?? "";
         if (last.Length < 2 || last.StartsWith('-') || TagText.IsMeta(last)) { if (_suggestPop is not null) _suggestPop.IsOpen = false; return; }
         _suggestCts = new CancellationTokenSource(); var ct = _suggestCts.Token;
         try
         {
-            await Task.Delay(250, ct);
+            await Task.Delay(200, ct);
             var hits = await _sites[Site.Danbooru].SuggestAsync(last, ct);
-            if (ct.IsCancellationRequested || hits.Count == 0) return;
+            if (ct.IsCancellationRequested) return;
+            if (hits.Count == 0) { CloseSuggestions(); return; }
             _suggestList ??= new StackPanel();
-            _suggestList.Children.Clear();
+            _suggestList.Children.Clear(); _suggestRows.Clear(); _suggestSel = -1;
             foreach (var h in hits.Take(10))
             {
-                var b = new Button { Style = Ui.S("Ghost"), HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(6, 3, 6, 3) };
                 var row = new DockPanel();
-                var cnt = new TextBlock { Text = h.Count.ToString("N0"), Foreground = Ui.R("Faint"), Margin = new Thickness(12, 0, 0, 0) };
+                var cnt = new TextBlock { Text = h.Count.ToString("N0"), Foreground = Ui.R("Faint"), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
                 DockPanel.SetDock(cnt, Dock.Right); row.Children.Add(cnt);
-                row.Children.Add(new TextBlock { Text = h.Name, Foreground = KindBrush(h.Kind) });
-                b.Content = row;
+                row.Children.Add(new TextBlock { Text = h.Name, Foreground = KindBrush(h.Kind), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+                var b = new Border { Child = row, Height = 30, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6), Cursor = Cursors.Hand, Background = Brushes.Transparent };
                 string name = h.Name;
-                b.Click += (_, _) =>
-                {
-                    var words = SearchBox.Text.Split(' ').ToList();
-                    words[^1] = name;
-                    SearchBox.Text = string.Join(" ", words) + " ";
-                    SearchBox.CaretIndex = SearchBox.Text.Length;
-                    _suggestPop!.IsOpen = false;
-                    SearchBox.Focus();
-                };
+                int index = _suggestRows.Count;
+                b.MouseEnter += (_, _) => { _suggestSel = index; MarkSuggestion(); };
+                b.MouseLeftButtonUp += (_, _) => UseSuggestion(name);
+                _suggestRows.Add((b, name));
                 _suggestList.Children.Add(b);
             }
-            if (_suggestPop is null) { _suggestPop = Ui.Pop(SearchBox, _suggestList, 420); _suggestPop.StaysOpen = false; }
+            if (_suggestPop is null)
+            {
+                _suggestPop = Ui.Pop(SearchBox, _suggestList, 460);
+                _suggestPop.StaysOpen = false;
+                _suggestPop.Focusable = false;
+                if (_suggestPop.Child is Border card) card.Padding = new Thickness(4);
+            }
             _suggestPop.IsOpen = true;
         }
         catch (OperationCanceledException) { }
@@ -910,8 +1033,37 @@ public partial class MainWindow
         Empty.Visibility = Visibility.Visible;
     }
 
+    // ---- the header hides while you scroll down and comes back when you scroll up ----
+
+    private bool _headShown = true;
+    private double _lastOffset, _travel;
+
+    private void ShowHeader(bool show)
+    {
+        if (!show && !_settings.HideHeaderOnScroll) show = true;
+        if (_headShown == show) return;
+        _headShown = show;
+        double full = ResultsHead.ActualHeight > 0 ? ResultsHead.ActualHeight : 140;
+        if (show)
+        {
+            ResultsHead.Measure(new Size(ResultsHead.ActualWidth > 0 ? ResultsHead.ActualWidth : 800, double.PositiveInfinity));
+            full = ResultsHead.DesiredSize.Height + ResultsHead.Margin.Top;
+        }
+        var anim = new System.Windows.Media.Animation.DoubleAnimation(show ? 0 : full, show ? full : 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = new System.Windows.Media.Animation.QuadraticEase() };
+        anim.Completed += (_, _) => { if (_headShown) { ResultsHead.BeginAnimation(MaxHeightProperty, null); ResultsHead.MaxHeight = double.PositiveInfinity; } };
+        ResultsHead.BeginAnimation(MaxHeightProperty, anim);
+    }
+
     private void SyncScrollBar()
     {
+        double off = View.Offset, d = off - _lastOffset;
+        _lastOffset = off;
+        if (off < 30) { _travel = 0; ShowHeader(true); }
+        else if (Math.Abs(d) > 0.5)
+        {
+            _travel = Math.Sign(d) == Math.Sign(_travel) ? _travel + d : d;
+            if (_travel > 80) ShowHeader(false); else if (_travel < -80) ShowHeader(true);
+        }
         _syncingBar = true;
         Scroll.Maximum = View.MaxOffset; Scroll.ViewportSize = View.ActualHeight; Scroll.LargeChange = View.ActualHeight * 0.9; Scroll.SmallChange = 80; Scroll.Value = View.Offset;
         Scroll.Visibility = View.MaxOffset > 1 ? Visibility.Visible : Visibility.Collapsed;

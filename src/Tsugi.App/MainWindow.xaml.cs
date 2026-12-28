@@ -63,9 +63,11 @@ public partial class MainWindow : Window
         _indexer.FirstFound += posts => _marks.MarkSeen(Blend.Merge(posts));
         _indexer.Finished += job => Dispatcher.BeginInvoke(() => IndexFinished(job));
         _indexer.Changed += () => Dispatcher.BeginInvoke(RefreshSideSoon);
-        _downloader.ItemChanged += (_, _) => Dispatcher.BeginInvoke(() => { _marks.Refresh(); QueueItemChanged(); });
-        _downloader.Finished += s => Dispatcher.BeginInvoke(() => { _lastResult = s; Toast(s); _marks.Refresh(); View.InvalidateVisual(); RefreshQueuesSoon(); });
-        _ownedScan.Finished += s => Dispatcher.BeginInvoke(() => { _lastResult = s; Toast(s); _marks.Refresh(); View.InvalidateVisual(); if (_screen == "Settings") ShowSettings(); });
+        // a file finishing only touches what changed (reading every mark again on each file made the window crawl)
+        _downloader.ItemChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Background, QueueItemChanged);
+        _downloader.ItemDone += (q, p, path) => { try { Remember(new HistoryEntry { Kind = HistoryKind.QueueDownload, Title = System.IO.Path.GetFileName(path), Detail = _db.Queue(q)?.Name ?? "", Key = p.Key, Post = p, Data = path }); } catch { } };
+        _downloader.Finished += s => Dispatcher.BeginInvoke(() => { _lastResult = s; Toast(s); RefreshMarksSoon(); RefreshQueuesSoon(); });
+        _ownedScan.Finished += s => Dispatcher.BeginInvoke(() => { _lastResult = s; Toast(s); RefreshMarksSoon(); if (_screen == "Settings") ShowSettings(); });
 
         SetUpGrid();
         BuildRail();
@@ -119,10 +121,13 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _indexReload = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly HashSet<long> _indexedSince = new();
 
+    /// <summary>Reads the marks again in the background, then redraws.</summary>
+    private void RefreshMarksSoon() => Task.Run(() => { try { _marks.Refresh(); } catch { } }).ContinueWith(_ => View.InvalidateVisual(), TaskScheduler.FromCurrentSynchronizationContext());
+
     private void IndexFinished(IndexJob job)
     {
         foreach (var p in job.Problems) AppLog.Warn($"{job.Name}: {p}");
-        _marks.Flush();
+        Task.Run(() => { try { _marks.Flush(); } catch { } });
         // the view and the list catch up a few seconds later, once for many finished tags (indexing hundreds at once stays smooth)
         _indexedSince.Add(job.Search);
         _indexReload.Tick -= IndexReloadTick; _indexReload.Tick += IndexReloadTick;
@@ -159,18 +164,21 @@ public partial class MainWindow : Window
     private void BuildRail()
     {
         NavBar.Children.Clear(); _railItems.Clear();
-        void Add(string id, string label, string tip)
+        void Add(string id, string label, string tip, Action<bool>? open = null)
         {
             var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
             var badge = new TextBlock { Foreground = Ui.R("Accent"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, Typography = { NumeralAlignment = FontNumeralAlignment.Tabular } };
             var content = new StackPanel { Orientation = Orientation.Horizontal }; content.Children.Add(text); content.Children.Add(badge);
-            var b = new RadioButton { Content = content, Style = Ui.S("Tab"), GroupName = "nav", ToolTip = tip };
-            b.Click += (_, _) => ShowScreen(id);
+            var b = new RadioButton { Content = content, Style = Ui.S("Tab"), GroupName = "nav", ToolTip = tip + "\nMiddle-click or Ctrl+click: in a new tab" };
+            b.Click += (_, _) => { bool nt = Keyboard.Modifiers.HasFlag(ModifierKeys.Control); if (open is not null) open(nt); else if (nt) OpenTab(new Place { Screen = id }); else ShowScreen(id); MarkRail(); };
+            b.MouseUp += (_, e) => { if (e.ChangedButton == MouseButton.Middle) { if (open is not null) open(true); else OpenTab(new Place { Screen = id }); e.Handled = true; MarkRail(); } };
             NavBar.Children.Add(b);
             _railItems[id] = (b, badge);
         }
         Add("Browse", "Browse", "Search and your saved tags");
+        Add("Favourites", "Favourites", "Your favourites on your accounts", nt => OpenFavourites(nt));
         Add("Queues", "Queues", "Download queues");
+        Add("History", "History", "What you searched, viewed and downloaded");
         Add("Import", "Import", "Import searches: Danbooru saved searches, Firefox bookmarks, Boorusama");
         Add("Look", "Look", "Look: themes, colours, fonts and shape");
         Add("Settings", "Settings", "Settings (S)");
@@ -193,11 +201,10 @@ public partial class MainWindow : Window
         if (IsLoaded) { BuildSide(); BuildSiteStrip(); }
     }
 
-    private void OnKeysButton(object s, RoutedEventArgs e) => ToggleKeys();
-
     private void MarkRail()
     {
-        foreach (var (id, (b, _)) in _railItems) b.IsChecked = id == _screen;
+        string on = _screen == "Browse" && _current?.Kind == "favourites" ? "Favourites" : _screen;
+        foreach (var (id, (b, _)) in _railItems) b.IsChecked = id == on;
     }
 
     private void SetRailBadge(string id, int n)
@@ -207,30 +214,26 @@ public partial class MainWindow : Window
         item.badge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    /// <summary>Goes to a screen in this tab (Back returns). Browse goes back to the last view you had.</summary>
     private void ShowScreen(string id)
     {
-        if (ViewerOpen) CloseViewer();
-        _screen = id;
-        ScreenText.Text = id;
-        MarkRail();
-        bool browse = id == "Browse";
-        BrowsePage.Visibility = browse ? Visibility.Visible : Visibility.Collapsed;
-        PageHost.Visibility = browse ? Visibility.Collapsed : Visibility.Visible;
-        switch (id)
+        if (id == "Browse")
         {
-            case "Browse": PageHost.Content = null; View.Focus(); break;
-            case "Queues": ShowQueues(); break;
-            case "Import": ShowImport(); break;
-            case "Settings": ShowSettings(); break;
-            case "Look": OpenLook(); break;
+            if (_screen == "Browse") { if (ViewerOpen) CloseViewer(); return; }
+            var last = _tab.Back.LastOrDefault(pl => pl.Screen == "Browse" && pl.View is not null);
+            Navigate(new Place { View = last?.View ?? _current ?? AllView(), Offset = last?.Offset ?? 0, Selected = last?.Selected ?? -1 });
+            return;
         }
+        if (_tab.Here.Screen == id) { ShowPlace(_tab.Here); return; }
+        Navigate(new Place { Screen = id });
     }
 
     /// <summary>Puts a screen built in code into the page area, under a header line (DESIGN.md: title, then what it does).</summary>
-    private void ShowPage(string title, string what, UIElement content)
+    private void ShowPage(string title, string what, UIElement content, double centred = 0)
     {
-        var dock = new DockPanel { Margin = new Thickness(0) };
-        var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(28, 20, 28, 14) };
+        var dock = new DockPanel { Margin = centred > 0 ? new Thickness(28, 0, 16, 0) : new Thickness(0) };
+        if (centred > 0) { dock.MaxWidth = centred; dock.HorizontalAlignment = HorizontalAlignment.Center; }
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = centred > 0 ? new Thickness(0, 20, 0, 16) : new Thickness(28, 20, 28, 16) };
         var t = new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Bottom };
         t.SetResourceReference(TextBlock.FontFamilyProperty, "HeadFont"); t.SetResourceReference(TextBlock.FontSizeProperty, "PageTitleSize");
         head.Children.Add(t);
@@ -307,7 +310,7 @@ public partial class MainWindow : Window
         }
         _settings.UncleanExits = 0;
         _settings.Save();
-        FlushSeen();
+        FlushSeen(wait: true);
         InstallOnQuitIfWanted();
         _indexer.Stop(); _downloader.Stop(); _ownedScan.Stop();
         try { _vVideo?.Dispose(); AudioDevice.Stop(); } catch { }

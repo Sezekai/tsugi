@@ -16,10 +16,17 @@ public partial class MainWindow
 {
     private Window DialogOwner => this;
 
+    private readonly List<(string title, FrameworkElement card)> _setSections = new();
+    private double _settingsScroll;
+
+    /// <summary>Settings: a list of its sections on the left (click to jump, the one you're reading is lit), the sections on the
+    /// right, all in one centred column with the page's title above it.</summary>
     private void ShowSettings()
     {
-        var stack = new StackPanel { Margin = new Thickness(24, 0, 24, 24), MaxWidth = 1100, HorizontalAlignment = HorizontalAlignment.Stretch };
+        _setSections.Clear();
+        var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 24) };
         AccountsSection(stack);
+        BrowsingSection(stack);
         SearchingSection(stack);
         DownloadsSection(stack);
         OwnedSection(stack);
@@ -27,21 +34,65 @@ public partial class MainWindow
         StorageSection(stack);
         ResetSection(stack);
         AboutSection(stack);
-        var scroll = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        ShowPage("Settings", "Accounts, searching, downloads, your folders, backups, storage and reset. Changes apply at once.", scroll);
+        var scroll = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 12, 0) };
+
+        var nav = new StackPanel { Margin = new Thickness(0, 2, 28, 0) };
+        var navItems = new List<RadioButton>();
+        foreach (var (title, card) in _setSections)
+        {
+            var rb = new RadioButton { Content = title, Style = Ui.S("Tab"), GroupName = "setnav", Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Left };
+            var c = card;
+            rb.Click += (_, _) => { var at = c.TransformToAncestor(stack).Transform(new Point(0, 0)); scroll.ScrollToVerticalOffset(at.Y); };
+            navItems.Add(rb); nav.Children.Add(rb);
+        }
+        if (navItems.Count > 0) navItems[0].IsChecked = true;
+        scroll.ScrollChanged += (_, _) =>
+        {
+            _settingsScroll = scroll.VerticalOffset;
+            int on = 0;
+            for (int i = 0; i < _setSections.Count; i++)
+            {
+                try { if (_setSections[i].card.TransformToAncestor(stack).Transform(new Point(0, 0)).Y <= scroll.VerticalOffset + 40) on = i; } catch { }
+            }
+            if (scroll.VerticalOffset >= scroll.ScrollableHeight - 2 && _setSections.Count > 0) on = _setSections.Count - 1;
+            for (int i = 0; i < navItems.Count; i++) navItems[i].IsChecked = i == on;
+        };
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.Children.Add(nav);
+        Grid.SetColumn(scroll, 1); grid.Children.Add(scroll);
+        double keep = _screen == "Settings" ? _settingsScroll : 0;
+        ShowPage("Settings", "Changes apply at once.", grid, centred: 1240);
+        if (keep > 0) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => scroll.ScrollToVerticalOffset(keep));
     }
 
     private StackPanel Section(Panel parent, string title, string what)
     {
         var body = new StackPanel();
-        var card = new Border { Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(1), CornerRadius = (CornerRadius)FindResource("Rp"), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 0, 0, 12) };
+        var card = new Border { Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(1), CornerRadius = (CornerRadius)FindResource("Rp"), Padding = new Thickness(22, 18, 22, 20), Margin = new Thickness(0, 0, 0, 14) };
         var inner = new StackPanel();
         inner.Children.Add(Ui.Title(title));
         inner.Children.Add(Ui.Note(what));
         inner.Children.Add(body);
         card.Child = inner;
         parent.Children.Add(card);
+        _setSections.Add((title, card));
         return body;
+    }
+
+    // ---- browsing: tabs, the header, favourites and history ----
+
+    private void BrowsingSection(Panel parent)
+    {
+        var s = Section(parent, "Browsing", "Tabs, Back and Forward, favourites and the history.");
+        s.Children.Add(Ui.Check("Switch to a new tab when it opens (middle-click or Ctrl+click); otherwise it opens behind this one", _settings.SwitchToNewTabs, on => { _settings.SwitchToNewTabs = on; _settings.Save(); }));
+        s.Children.Add(Ui.Check("Hide the view's name, sites and filters while scrolling down (they come back when you scroll up)", _settings.HideHeaderOnScroll, on => { _settings.HideHeaderOnScroll = on; _settings.Save(); if (!on) ShowHeader(true); }));
+        s.Children.Add(Ui.Check("Favourite everything you download or add to a queue, on its site (where you're signed in to favourite)", _settings.FavouriteOnSave, on => { _settings.FavouriteOnSave = on; _settings.Save(); }));
+        s.Children.Add(Ui.Check("Keep a history of searches, saved tags opened, pictures viewed, downloads and favourites", _settings.KeepHistory, on => { _settings.KeepHistory = on; _settings.Save(); }));
+        var clear = Ui.Btn("Clear the history…", () => { if (Dialog.Ask(this, "Clear all the history?", "Searches, pictures viewed, downloads and favourites are forgotten from the History screen. Nothing else changes.", "Clear history", true)) Task.Run(() => _db.ClearHistory(null)); }, "DangerGhost");
+        clear.HorizontalAlignment = HorizontalAlignment.Left; clear.Margin = new Thickness(0, 8, 0, 0);
+        s.Children.Add(clear);
     }
 
     private static TextBlock Mono(string s) => new() { Text = s, FontFamily = Ui.Mono, FontSize = 12, Foreground = Ui.R("Sec"), TextWrapping = TextWrapping.Wrap };
@@ -70,11 +121,11 @@ public partial class MainWindow
     private void AccountsSection(Panel parent)
     {
         var s = Section(parent, "Accounts", "Your sign-ins. Keys are stored encrypted for your Windows account only. Gelbooru needs its API key for searches; Zerochan needs your user name.");
-        var grid = new WrapPanel();
+        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 4, -12, 0) };
         foreach (var site in Sites.All)
         {
             var acc = _accounts[site];
-            var card = new Border { Width = 500, Background = Ui.R("Raised"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 6, 10, 4) };
+            var card = new Border { Background = Ui.R("Raised"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 14, 16, 14), Margin = new Thickness(0, 6, 12, 6) };
             var p = new StackPanel();
             var head = new DockPanel();
             var status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
@@ -99,9 +150,11 @@ public partial class MainWindow
                     p.Children.Add(LabeledBox("API key", acc.Key, v => { acc.Key = v; Save(); }, secret: true, tip: "The long code after api_key= on the same page"));
                     p.Children.Add(LabeledBox("User name", acc.User, v => { acc.User = v; Save(); }));
                     p.Children.Add(Ui.Note("Gelbooru → My Account → Options shows both under API Access Credentials."));
+                    p.Children.Add(WebSignIn(site, acc));
                     break;
                 case Site.Zerochan:
                     p.Children.Add(LabeledBox("User name", acc.User, v => { acc.User = v; Save(); }, tip: "Zerochan asks every app to send your user name"));
+                    p.Children.Add(WebSignIn(site, acc));
                     break;
                 case Site.Yandere:
                     p.Children.Add(LabeledBox("User name", acc.User, v => { acc.User = v; Save(); }));
@@ -115,12 +168,53 @@ public partial class MainWindow
                 acc.LastChecked = DateTime.UtcNow; acc.LastResult = problem ?? "Working";
                 _accounts.Save(); ShowStatus();
             });
-            test.HorizontalAlignment = HorizontalAlignment.Left; test.Margin = new Thickness(0, 6, 0, 0);
+            test.HorizontalAlignment = HorizontalAlignment.Left; test.Margin = new Thickness(0, 10, 0, 0);
             p.Children.Add(test);
             card.Child = p;
             grid.Children.Add(card);
         }
         s.Children.Add(grid);
+    }
+
+    /// <summary>Gelbooru's and Zerochan's APIs can't favourite, so Tsugi signs in to their websites once with your password: the
+    /// site's sign-in cookie is kept (encrypted for your Windows account), the password isn't kept at all.</summary>
+    private FrameworkElement WebSignIn(Site site, Account acc)
+    {
+        var box = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var head = new DockPanel();
+        var state = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        void Show() { bool on = _sites[site].CanFavourite; state.Text = on ? "Signed in to favourite" : "Not signed in to favourite"; state.Foreground = on ? Ui.R("Ok") : Ui.R("Faint"); }
+        Show();
+        DockPanel.SetDock(state, Dock.Right); head.Children.Add(state);
+        head.Children.Add(new TextBlock { Text = "Favouriting", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        box.Children.Add(head);
+        box.Children.Add(Ui.Note($"{Sites.Name(site)}'s API can't add favourites, so Tsugi signs in to its website once. Your password is used for that sign-in only and isn't kept; the site's sign-in cookie is stored, encrypted."));
+        var user = new TextBox { Text = acc.User };
+        var pass = new PasswordBox();
+        var r1 = new DockPanel { Margin = new Thickness(0, 3, 0, 3) }; r1.Children.Add(new TextBlock { Text = "User name", Width = 120, VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.R("Sec") }); r1.Children.Add(user);
+        var r2 = new DockPanel { Margin = new Thickness(0, 3, 0, 3) }; r2.Children.Add(new TextBlock { Text = "Password", Width = 120, VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.R("Sec") }); r2.Children.Add(pass);
+        box.Children.Add(r1); box.Children.Add(r2);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        var go = Ui.Btn("Sign in to favourite", async () =>
+        {
+            if (user.Text.Trim().Length == 0 || pass.Password.Length == 0) { state.Text = "Type your user name and password first"; state.Foreground = Ui.R("Warn"); return; }
+            state.Text = "Signing in…"; state.Foreground = Ui.R("Sec");
+            string? problem;
+            try { problem = await _sites[site].SignInWebAsync(user.Text.Trim(), pass.Password, CancellationToken.None); }
+            catch (Exception e) { problem = e.Message; }
+            pass.Clear();
+            if (problem is null) { _accounts.Save(); Show(); Toast($"Signed in to {Sites.Name(site)}: favourites will be added there too."); }
+            else { state.Text = problem; state.Foreground = Ui.R("Warn"); }
+        }, "Primary");
+        buttons.Children.Add(go);
+        if (_sites[site].CanFavourite)
+        {
+            var off = Ui.Btn("Sign out", () => { acc.Cookie = ""; _accounts.Save(); Show(); }, "Ghost");
+            off.Margin = new Thickness(8, 0, 0, 0);
+            buttons.Children.Add(off);
+        }
+        box.Children.Add(buttons);
+        return box;
     }
 
     // ---- searching ----

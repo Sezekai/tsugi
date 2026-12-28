@@ -42,6 +42,8 @@ public sealed class PostGrid : FrameworkElement
     public event Action<int>? Activated;
     public event Action<int, ModifierKeys>? Clicked;
     public event Action<int, Point>? ContextRequested;
+    /// <summary>A tile was middle-clicked (opens it in a new tab).</summary>
+    public event Action<int>? MiddleClicked;
     public event Action<double>? TileSizeChanged;
     public event Action<int>? HoverChanged;
     /// <summary>Tiles that went up past the top of the screen (seen).</summary>
@@ -224,6 +226,12 @@ public sealed class PostGrid : FrameworkElement
         }
         _down = -1;
     }
+    protected override void OnMouseUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.ChangedButton == MouseButton.Middle && HitTest(e.GetPosition(this)) is int i and >= 0) { MiddleClicked?.Invoke(i); e.Handled = true; }
+    }
+
     protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
     {
         int i = HitTest(e.GetPosition(this));

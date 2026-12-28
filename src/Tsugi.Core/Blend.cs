@@ -142,7 +142,8 @@ public static class Blend
 
         var rnd = new Random(randomSeed);
         var randomKey = sort.Any(s => s.Key == SortKey.Random) ? kept.ToDictionary(e => e, _ => rnd.Next()) : null;
-        kept.Sort((a, b) =>
+        // no sort at all: the order given (a pool's own order)
+        if (sort.Count > 0) kept.Sort((a, b) =>
         {
             foreach (var lvl in sort)
             {

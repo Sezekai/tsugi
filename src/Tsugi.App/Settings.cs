@@ -22,6 +22,12 @@ public sealed class AppSettings
     public bool ShowFromTag { get; set; } = true;
     public int HoverDelayMs { get; set; } = 500;
     public bool AnimateGifs { get; set; } = true;
+    /// <summary>The view's name, the sites and the filters slide away while you scroll down, and come back when you scroll up.</summary>
+    public bool HideHeaderOnScroll { get; set; } = true;
+    /// <summary>Middle-click and Ctrl+click open a new tab; this switches to it at once (otherwise it opens behind).</summary>
+    public bool SwitchToNewTabs { get; set; }
+    /// <summary>How tall the strip of pools and parent/child pictures is in the viewer.</summary>
+    public double StripHeight { get; set; } = 150;
 
     // the window
     public double? WinLeft { get; set; }
@@ -51,6 +57,10 @@ public sealed class AppSettings
     // downloads
     public int ParallelDownloads { get; set; } = 3;
     public bool SkipOwned { get; set; } = true;
+    /// <summary>Anything downloaded or added to a queue is also favourited on its site (where you're signed in to favourite).</summary>
+    public bool FavouriteOnSave { get; set; } = true;
+    /// <summary>History: what to keep (searches, pictures viewed, downloads…).</summary>
+    public bool KeepHistory { get; set; } = true;
 
     // backups
     public bool AutoBackup { get; set; } = true;
