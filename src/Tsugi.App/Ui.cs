@@ -30,8 +30,13 @@ public static class Ui
         TextElement.SetFontSize(card, (double)Application.Current.Resources["BaseSize"]);
         var p = new Popup { Child = card, PlacementTarget = anchor, Placement = place, StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.None, Focusable = true };
         card.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) { p.IsOpen = false; e.Handled = true; } };
+        LastPop = p;
         return p;
     }
+
+    /// <summary>The last pop-out and menu opened (for the self-test's pictures).</summary>
+    public static Popup? LastPop;
+    public static ContextMenu? LastMenu;
 
     public static TextBlock Title(string t) => new() { Text = t, FontFamily = (FontFamily)Application.Current.Resources["HeadFont"], FontSize = (double)Application.Current.Resources["TitleSize"] + 3, Margin = new Thickness(0, 0, 0, 4) };
     /// <summary>A section name: small capitals in the heading font and the accent, letters spaced out.</summary>
@@ -169,7 +174,7 @@ public static class Ui
                 mi.Click += (_, _) => { current = v; text.Text = l; pick(v); };
                 m.Items.Add(mi);
             }
-            m.PlacementTarget = b; m.Placement = PlacementMode.Bottom; m.IsOpen = true;
+            m.PlacementTarget = b; m.Placement = PlacementMode.Bottom; m.IsOpen = true; LastMenu = m;
         };
         return b;
     }

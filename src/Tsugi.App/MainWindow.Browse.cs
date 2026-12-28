@@ -519,18 +519,35 @@ public partial class MainWindow
         var v = _current;
         if (v is null) return;
         var posts = v.Feed is null ? _indexed : _indexed.Concat(v.Feed.Ready()).ToList();
-        _allEntries = Blend.Merge(posts, _indexedFrom);
-        v.Loaded = true;
-        ApplyView(keepPosition);
+        var from = _indexedFrom;
+        if (posts.Count < BigView) { _allEntries = Blend.Merge(posts, from); v.Loaded = true; ApplyView(keepPosition); return; }
+        // many posts: blended off the screen's thread, so the window stays quick
+        int gen = ++_combineGen;
+        Task.Run(() => Blend.Merge(posts, from)).ContinueWith(t =>
+        {
+            if (gen != _combineGen || _current != v || t.Exception is not null) return;
+            _allEntries = t.Result; v.Loaded = true; ApplyView(keepPosition);
+        }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
     /// <summary>Filters and sorts what's loaded (no fetching): used when a filter or sort changes.</summary>
+    private const int BigView = 4000;
+    private int _combineGen, _applyGen;
+
     private void ApplyView(bool keepPosition)
     {
         var v = _current;
         if (v is null) return;
-        var res = Blend.Apply(_allEntries, v.Filters, v.Sort, _marks, DateTime.UtcNow, _randomSeed,
-            e => _indexedAt.TryGetValue(e.Best.Key, out long t) ? t : 0, e => e.FromSearches.Count > 0 ? NameOfSearch(e.FromSearches.First()) : "");
+        var all = _allEntries; var filters = v.Filters; var sort = v.Sort.ToList(); int seed = _randomSeed; var at = _indexedAt; var searches = _searches;
+        BlendResult Work() => Blend.Apply(all, filters, sort, _marks, DateTime.UtcNow, seed,
+            e => at.TryGetValue(e.Best.Key, out long t) ? t : 0, e => e.FromSearches.Count > 0 ? searches.FirstOrDefault(x => x.Id == e.FromSearches.First())?.Name ?? "" : "");
+        int gen = ++_applyGen;
+        if (all.Count < BigView) { ShowApplied(v, Work(), keepPosition); return; }
+        Task.Run(Work).ContinueWith(t => { if (gen == _applyGen && _current == v && t.Exception is null) ShowApplied(v, t.Result, keepPosition); }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    private void ShowApplied(ViewState v, BlendResult res, bool keepPosition)
+    {
         _shown = res;
         View.ListSortKey = v.Sort.FirstOrDefault()?.Key; View.ListSortDesc = v.Sort.FirstOrDefault()?.Descending ?? true;
         View.SetItems(res.Entries, keepPosition);

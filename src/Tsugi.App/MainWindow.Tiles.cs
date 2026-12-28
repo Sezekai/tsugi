@@ -110,6 +110,7 @@ public partial class MainWindow
         menu.Items.Add(new Separator());
         Add(_ticked.Contains(e.Key) ? "Untick" : "Tick", () => { if (!_ticked.Add(e.Key)) _ticked.Remove(e.Key); UpdateTickBar(); View.InvalidateVisual(); });
         menu.IsOpen = true;
+        Ui.LastMenu = menu;
     }
 
     private static void ShowInExplorer(string path) { try { System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\""); } catch { } }

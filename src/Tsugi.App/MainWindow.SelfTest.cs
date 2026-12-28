@@ -48,10 +48,49 @@ public partial class MainWindow
             if (_hoverPop?.Child is FrameworkElement card) Shot("07-hover-card", card);
             HideHover();
 
-            OpenViewer(0);
-            await Task.Delay(2500); Shot("08-viewer");
+            // the right-click menu and the filter and sort pop-outs
+            OnTileContext(0, new Point(20, 20)); await Task.Delay(500);
+            if (Ui.LastMenu is { } menu) { Shot("19-right-click-menu", menu); menu.IsOpen = false; }
+            OnFiltersButton(FiltersBtn, new RoutedEventArgs()); await Task.Delay(600);
+            if (Ui.LastPop?.Child is FrameworkElement fp) Shot("20-filters", fp);
+            if (Ui.LastPop is { } fpop) fpop.IsOpen = false;
+            OnSortButton(SortBtn, new RoutedEventArgs()); await Task.Delay(600);
+            if (Ui.LastPop?.Child is FrameworkElement sp) Shot("21-sort", sp);
+            if (Ui.LastPop is { } spop) spop.IsOpen = false;
+
+            // the viewer, with a parent and its children in the strip
+            int gridOffsetIndex = 2;
+            OpenViewer(gridOffsetIndex);
+            await Task.Delay(1500);
+            var first = View.Items[gridOffsetIndex].Best;
+            var family = View.Items.Take(8).Select(x => x.Best).ToList();
+            BuildStrip(first, new(), family, CancellationToken.None);
+            await Task.Delay(1500); Shot("08-viewer");
             ToggleViewerPanel(); await Task.Delay(500); Shot("09-viewer-no-panel"); ToggleViewerPanel();
+            // into the set, then Back to the picture, then Back to the grid
+            var before = _current;
+            OpenPostsInViewer(family, family[3], "Parent and children (8)");
+            await Task.Delay(1200); Shot("22-viewer-in-a-set");
+            if (_current?.Kind != "set" || !ViewerOpen) AppLog.Error("Self-test: opening a set from the strip didn't show it in the viewer.");
+            GoBack(); await Task.Delay(800);
+            if (_current != before || !ViewerOpen || _vIndex != gridOffsetIndex) AppLog.Error($"Self-test: Back from a set didn't return to the picture (view {_current?.Title}, viewer {ViewerOpen}, at {_vIndex}).");
+            GoBack(); await Task.Delay(600);
+            if (ViewerOpen) AppLog.Error("Self-test: Back from the viewer didn't return to the grid.");
+            GoForward(); await Task.Delay(600);
+            if (!ViewerOpen) AppLog.Error("Self-test: Forward didn't open the viewer again.");
             CloseViewer();
+
+            // a second tab
+            OpenSaved(_searches.Skip(1).First(), newTab: true); await Task.Delay(400);
+            if (_tabs.Count != 2) AppLog.Error($"Self-test: a new tab didn't open ({_tabs.Count} tabs).");
+            SwitchTab(_tabs[1]); await Task.Delay(1500); Shot("17-tabs");
+            SwitchTab(_tabs[0]); await Task.Delay(600);
+
+            // the queue picker (a dialog: pictured, then closed)
+            var shotTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+            shotTimer.Tick += (_, _) => { shotTimer.Stop(); var dw = Application.Current.Windows.OfType<Window>().LastOrDefault(w => w != this); if (dw?.Content is FrameworkElement dc) Shot("23-queue-picker", dc); dw?.Close(); };
+            shotTimer.Start();
+            PickQueue(3, null);
 
             if (_categories.FirstOrDefault() is { } cat) { OpenCategory(cat); await Task.Delay(1500); Shot("10-category"); }
 
@@ -60,6 +99,7 @@ public partial class MainWindow
             ShowScreen("Import"); await Task.Delay(1200); Shot("12-import");
             ShowScreen("Settings"); await Task.Delay(2000); Shot("13-settings");
             ShowScreen("Look"); await Task.Delay(1500); Shot("14-look");
+            ShowScreen("History"); await Task.Delay(1500); Shot("18-history");
             ShowScreen("Browse");
             ToggleKeys(); await Task.Delay(600); Shot("15-keys"); ToggleKeys();
             // every built-in theme, on a saved tag

@@ -95,14 +95,14 @@ public partial class MainWindow
         summary.Text = $"{_imports.Count:N0} searches ({string.Join(", ", bySource)}) · {ticked:N0} ticked · {_imports.Count(r => r.AlreadySaved is not null):N0} already saved" + (_importSkipped.Count > 0 ? $" · {Human.Count(_importSkipped.Count, "link", "links")} skipped (below)" : "");
         DockPanel.SetDock(summary, Dock.Top); dock.Children.Add(summary);
 
-        _importList = new StackPanel();
+        _importList = new VList();
         RebuildImportList();
-        var card = new Border { Child = new ScrollViewer { Content = _importList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(1), CornerRadius = (CornerRadius)FindResource("Rp"), Padding = new Thickness(8) };
+        var card = new Border { Child = _importList, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(1), CornerRadius = (CornerRadius)FindResource("Rp"), Padding = new Thickness(8) };
         dock.Children.Add(card);
         ShowPage("Import", "Look through the searches, then save the ones you want as saved tags.", dock);
     }
 
-    private StackPanel? _importList;
+    private VList? _importList;
 
     private IEnumerable<ImportRow> VisibleImports()
     {
@@ -113,13 +113,18 @@ public partial class MainWindow
     private void RebuildImportList()
     {
         if (_importList is null) return;
-        _importList.Children.Clear();
-        foreach (var r in VisibleImports().Take(3000)) _importList.Children.Add(ImportRowView(r));
-        if (_importSkipped.Count > 0)
+        // only the rows on screen are made, so thousands of searches scroll smoothly
+        var rows = new List<object>(VisibleImports());
+        if (_importSkipped.Count > 0) { rows.Add("Skipped"); rows.AddRange(_importSkipped.Select(x => (object)$"{x.Item1}  —  {x.Item2}")); }
+        var sv = _importList.Scroller; double off = sv?.VerticalOffset ?? 0;
+        _importList.Set(rows, o => o switch
         {
-            _importList.Children.Add(Ui.Head("Skipped"));
-            foreach (var (what, why) in _importSkipped) _importList.Children.Add(new TextBlock { Text = $"{what}  —  {why}", Foreground = Ui.R("Faint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 1, 4, 1) });
-        }
+            ImportRow r => (FrameworkElement)ImportRowView(r),
+            "Skipped" => Ui.Head("Skipped"),
+            string t => new TextBlock { Text = t, Foreground = Ui.R("Faint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 1, 4, 1) },
+            _ => new Border(),
+        });
+        if (sv is not null && off > 0) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => sv.ScrollToVerticalOffset(off));
     }
 
     private UIElement ImportRowView(ImportRow r)
