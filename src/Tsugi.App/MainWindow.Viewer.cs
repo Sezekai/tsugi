@@ -51,6 +51,7 @@ public partial class MainWindow
     private string _vPanelKey = "";
     private string _vStripTab = "";
     private readonly Dictionary<string, (string label, List<Post> posts)> _vSets = new();
+    private ViewState? _vHereView;
     private Grid? _vVideoBar;
     private TextBlock? _vTime, _vCounter;
     private Button? _vPlay;
@@ -210,6 +211,7 @@ public partial class MainWindow
     private void CloseViewerHere()
     {
         if (!ViewerOpen) return;
+        _vHereView = null;
         _vCts?.Cancel();
         _vVideo?.Stop();
         _vGif?.Clear();
@@ -257,8 +259,21 @@ public partial class MainWindow
         _vStage!.Show(_thumbs.Get(p), p.Width, p.Height, resetView: true);
         _vVideoBar!.Visibility = p.Kind == MediaKind.Video ? Visibility.Visible : Visibility.Collapsed;
         BuildViewerPanel(e, p, null, null, null, null, null);
-        // the strip stays while the next picture's sets load (it's replaced when they arrive), with this picture marked
-        MarkStrip(p);
+        // the strip stays while the next picture's sets load (it's replaced when they arrive), with this picture marked;
+        // inside a set, the set itself is in the strip from the start
+        if (_current is { Kind: "set", Fixed: { } setItems } here && _vHereView != here)
+        {
+            _vHereView = here;
+            _vSets.Clear(); _vStripKey = "";
+            _vSets["here"] = (here.Title, setItems.Select(x => x.Best).ToList());
+            _vStripTab = "here";
+            ShowStripTabs(p);
+        }
+        else
+        {
+            if (_current is not { Kind: "set" } && _vHereView is not null) { _vHereView = null; _vSets.Remove("here"); if (_vSets.Count == 0) HideStrip(); else ShowStripTabs(p); }
+            MarkStrip(p);
+        }
         _ = LoadViewerAsync(e, p, ct);
         // keep loading ahead in live searches
         if (i > View.Items.Count - 20) _ = LoadMoreAsync();
@@ -626,14 +641,17 @@ public partial class MainWindow
     private void BuildStrip(Post p, List<PoolInfo> pools, List<Post> family, CancellationToken ct)
     {
         string key = p.Key;
+        var keepHere = _current is { Kind: "set" } && _vSets.TryGetValue("here", out var hs) ? hs : default;
         _vSets.Clear();
-        if (family.Count > 0)
+        if (keepHere.posts is not null) _vSets["here"] = keepHere;
+        if (family.Count > 0 && (keepHere.posts is null || !family.All(f => keepHere.posts.Any(x => x.Key == f.Key))))
         {
             var all = family.Append(p).GroupBy(x => x.Key).Select(g => g.First()).OrderBy(x => x.ParentId.HasValue ? 1 : 0).ThenBy(x => x.Id).ToList();
             _vSets["family"] = ($"Parent and children ({all.Count})", all);
         }
         if (_vSets.Count == 0 && pools.Count == 0) { HideStrip(); return; }
-        ShowStripTabs(p);
+        // only pools: the strip that's showing stays until they arrive (no flicker between pictures of the same set)
+        if (_vSets.Count > 0) ShowStripTabs(p);
         foreach (var pool in pools)
         {
             var pl = pool;

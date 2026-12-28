@@ -70,14 +70,14 @@ public partial class MainWindow : Window
         _ownedScan.Finished += s => Dispatcher.BeginInvoke(() => { _lastResult = s; Toast(s); RefreshMarksSoon(); if (_screen == "Settings") ShowSettings(); });
 
         SetUpGrid();
-        BuildRail();
+        BuildRail(); FitTitleBar();
         AppLog.Added += line => Dispatcher.BeginInvoke(() => { if (LogDrawer.Visibility == Visibility.Visible) AppendLog(line); if (line.Level == AppLog.Level.Error) ShowLog(); });
 
         RestoreWindow();
         _statusTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => UpdateStatus(), Dispatcher);
         _statusTimer.Start();
         BuildKeys();
-        SizeChanged += (_, _) => { if (KeysOpen) { KeysLayer.Visibility = Visibility.Collapsed; ToggleKeys(); } };
+        SizeChanged += (_, _) => { if (KeysOpen) { KeysLayer.Visibility = Visibility.Collapsed; ToggleKeys(); } FitTitleBar(); };
         VersionText.Text = App.Version;
         Loaded += (_, _) =>
         {
@@ -159,6 +159,15 @@ public partial class MainWindow : Window
     // ---- the rail and the screens ----
 
     private readonly Dictionary<string, (RadioButton btn, TextBlock? badge)> _railItems = new();
+
+    /// <summary>On a narrow window the title bar drops what it can spare so the search box keeps room to type.</summary>
+    private void FitTitleBar()
+    {
+        double w = ActualWidth;
+        VersionText.Visibility = w < 1420 ? Visibility.Collapsed : Visibility.Visible;
+        SearchBtn.Visibility = w < 1300 ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var (b, _) in _railItems.Values) b.Margin = new Thickness(0, 0, w < 1300 ? 14 : 20, 0);
+    }
 
     /// <summary>The menu along the top: words, the chosen one underlined in the accent; Queues shows how many are waiting.</summary>
     private void BuildRail()

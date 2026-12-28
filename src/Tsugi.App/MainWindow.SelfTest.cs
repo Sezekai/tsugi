@@ -61,16 +61,18 @@ public partial class MainWindow
             // the viewer, with a parent and its children in the strip
             int gridOffsetIndex = 2;
             OpenViewer(gridOffsetIndex);
-            await Task.Delay(1500);
+            await Task.Delay(3500);
             var first = View.Items[gridOffsetIndex].Best;
             var family = View.Items.Take(8).Select(x => x.Best).ToList();
             BuildStrip(first, new(), family, CancellationToken.None);
-            await Task.Delay(1500); Shot("08-viewer");
+            await Task.Delay(800); Shot("08-viewer");
+            if (_vStripHost?.Visibility != Visibility.Visible) AppLog.Error("Self-test: the parent/child strip didn't show.");
             ToggleViewerPanel(); await Task.Delay(500); Shot("09-viewer-no-panel"); ToggleViewerPanel();
             // into the set, then Back to the picture, then Back to the grid
             var before = _current;
             OpenPostsInViewer(family, family[3], "Parent and children (8)");
-            await Task.Delay(1200); Shot("22-viewer-in-a-set");
+            await Task.Delay(3500); Shot("22-viewer-in-a-set");
+            if (_vStripHost?.Visibility != Visibility.Visible) AppLog.Error("Self-test: the strip went away inside a set.");
             if (_current?.Kind != "set" || !ViewerOpen) AppLog.Error("Self-test: opening a set from the strip didn't show it in the viewer.");
             GoBack(); await Task.Delay(800);
             if (_current != before || !ViewerOpen || _vIndex != gridOffsetIndex) AppLog.Error($"Self-test: Back from a set didn't return to the picture (view {_current?.Title}, viewer {ViewerOpen}, at {_vIndex}).");

@@ -139,6 +139,13 @@ public partial class MainWindow
 
     private UIElement Choice<T>((string label, T value)[] options, T current, Action<T> set)
     {
+        // more than three choices don't fit side by side in a column: a drop-down instead
+        if (options.Length > 3)
+        {
+            var m = Ui.Menu(options.ToList(), current, set, 230);
+            m.HorizontalAlignment = HorizontalAlignment.Left; m.Margin = new Thickness(0, 2, 0, 2);
+            return m;
+        }
         var track = new Border { Style = Ui.S("Track"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) };
         var row = new WrapPanel();
         string group = Guid.NewGuid().ToString("N");

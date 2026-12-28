@@ -147,7 +147,8 @@ public static class Ui
     public static Grid WithHint(TextBox box, string hint)
     {
         var g = new Grid();
-        var h = new TextBlock { Text = hint, Foreground = R("Faint"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 0, 0), IsHitTestVisible = false };
+        // the hint starts exactly where typed text starts: the box's own left padding plus the text's caret gap
+        var h = new TextBlock { Text = hint.TrimStart(), Foreground = R("Faint"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(box.Padding.Left + 2, 0, 0, 0), IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis };
         void Sync() => h.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         box.TextChanged += (_, _) => Sync();
         Sync();
@@ -174,7 +175,7 @@ public static class Ui
                 mi.Click += (_, _) => { current = v; text.Text = l; pick(v); };
                 m.Items.Add(mi);
             }
-            m.PlacementTarget = b; m.Placement = PlacementMode.Bottom; m.IsOpen = true; LastMenu = m;
+            m.MinWidth = b.ActualWidth; m.PlacementTarget = b; m.Placement = PlacementMode.Bottom; m.IsOpen = true; LastMenu = m;
         };
         return b;
     }
