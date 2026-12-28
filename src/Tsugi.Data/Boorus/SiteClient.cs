@@ -45,6 +45,14 @@ public abstract class SiteClient
     public virtual Task<List<RemoteSearch>> SavedSearchesAsync(CancellationToken ct) => Task.FromResult(new List<RemoteSearch>());
     /// <summary>The query that lists your favourites on this site, or null when the site has none Tsugi can read.</summary>
     public virtual string? FavouritesQuery => null;
+    /// <summary>Whether Tsugi can add favourites on this site for you now (signed in the way the site needs).</summary>
+    public virtual bool CanFavourite => false;
+    /// <summary>Adds a favourite on the site. Throws a <see cref="SiteException"/> in plain words when it can't.</summary>
+    public virtual Task FavouriteAsync(long id, CancellationToken ct) => throw new SiteException(Site, $"Tsugi can't favourite on {Sites.Name(Site)}.");
+    /// <summary>Sites whose API can't favourite (Gelbooru, Zerochan) are signed in to with your password once: the site's sign-in
+    /// cookie is kept (encrypted), the password isn't. Null when it worked, otherwise what went wrong.</summary>
+    public virtual Task<string?> SignInWebAsync(string user, string password, CancellationToken ct) => Task.FromResult<string?>(null);
+    public virtual bool NeedsWebSignIn => false;
     /// <summary>Checks the sign-in: null when it works, otherwise what's wrong in plain words.</summary>
     public abstract Task<string?> TestAsync(CancellationToken ct);
 

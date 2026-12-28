@@ -37,15 +37,41 @@ public sealed class TagMatcher
         catch { }
         foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            List<TagHit> hits;
-            try { hits = await client.SuggestAsync(Bare(name), ct); } catch { continue; }
-            var exact = hits.FirstOrDefault(h => TagText.Canonical(h.Name) == TagText.Canonical(name) && h.Count > 0)
-                ?? hits.FirstOrDefault(h => TagText.Canonical(Bare(h.Name)) == TagText.Canonical(Bare(name)) && h.Count > 0 && h.Kind == TagKind.Artist);
-            if (exact is not null)
-                return new SiteMatch(to, exact.Name, exact.Count, name.Equals(tag, StringComparison.OrdinalIgnoreCase) ? "the site's spelling" : $"from the artist's other name \"{name}\"");
+            // ask for suggestions with the whole name, without its qualifier, and with just its first word or two: a site that
+            // spells "86_-eightysix-" as "86 Eighty-Six" only suggests it for "86"
+            var hits = new List<TagHit>();
+            foreach (var q in Prompts(name))
+            {
+                try { hits.AddRange(await client.SuggestAsync(q, ct)); } catch (OperationCanceledException) { throw; } catch { }
+                var found = Best(hits, name);
+                if (found is not null)
+                    return new SiteMatch(to, found.Name, found.Count, name.Equals(tag, StringComparison.OrdinalIgnoreCase) ? "the site's spelling" : $"from the artist's other name \"{name}\"");
+            }
         }
         return new SiteMatch(to, same, n ?? 0, "no match found: check this one");
     }
+
+    /// <summary>What to type into a site's suggestions to find <paramref name="name"/>: the name, then shorter.</summary>
+    private static IEnumerable<string> Prompts(string name)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string full = name.Replace('_', ' ').Trim(), bare = Bare(name);
+        var words = bare.Split(new[] { ' ', '-' }, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var q in new[] { full, bare, words.Length > 1 ? words[0] + " " + words[1] : "", words.Length > 0 ? words[0] : "" })
+            if (q.Length >= 2 && seen.Add(q)) yield return q;
+    }
+
+    /// <summary>The suggestion that's the same name in another spelling (same letters and digits, ignoring spaces, dashes and
+    /// case), the most used one first; or, for artists, the same name without its qualifier.</summary>
+    private static TagHit? Best(List<TagHit> hits, string name)
+    {
+        string k = Squash(name), kb = Squash(Bare(name));
+        return hits.Where(h => h.Count > 0 && Squash(h.Name) == k).OrderByDescending(h => h.Count).FirstOrDefault()
+            ?? hits.Where(h => h.Count > 0 && Squash(Bare(h.Name)) == kb && h.Kind == TagKind.Artist).OrderByDescending(h => h.Count).FirstOrDefault();
+    }
+
+    /// <summary>"86 Eighty-Six" and "86_-eightysix-" → "86eightysix".</summary>
+    public static string Squash(string s) => new string(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
     /// <summary>"shikina_(mochigushi_)" → "shikina": the name without its bracketed qualifier, for searching suggestions.</summary>
     public static string Bare(string tag)

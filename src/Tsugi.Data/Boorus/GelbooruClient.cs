@@ -155,4 +155,35 @@ public sealed class GelbooruClient : SiteClient
         try { await SearchAsync("rating:general", null, ct); return null; }
         catch (SiteException e) { return e.Message; }
     }
+
+    // ---- favourites: Gelbooru's API can't add them, so Tsugi signs in to the website once and keeps its cookie ----
+
+    public override bool NeedsWebSignIn => true;
+    public override bool CanFavourite => Me.Cookie.Contains("pass_hash=");
+    /// <summary>Your favourites: Gelbooru searches them with fav:your user ID.</summary>
+    public override string? FavouritesQuery => Me.UserId.Length > 0 ? "fav:" + Me.UserId : null;
+
+    public override async Task<string?> SignInWebAsync(string user, string password, CancellationToken ct)
+    {
+        var (status, body, cookies) = await Net.WebAsync($"{Base}?page=account&s=login&code=00",
+            new Dictionary<string, string> { ["user"] = user, ["pass"] = password, ["submit"] = "Log in" }, null, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Tsugi", ct);
+        string? id = cookies["user_id"]?.Value, hash = cookies["pass_hash"]?.Value;
+        if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(hash))
+            return status is 200 or 302 ? "Gelbooru didn't sign you in: check the user name and password." : $"Gelbooru answered {status}.";
+        Me.Cookie = $"user_id={id}; pass_hash={hash}";
+        if (Me.UserId.Length == 0) Me.UserId = id;
+        if (Me.User.Length == 0) Me.User = user;
+        return null;
+    }
+
+    public override async Task FavouriteAsync(long id, CancellationToken ct)
+    {
+        if (!CanFavourite) throw new SiteException(Site, "Sign in to Gelbooru's website in Settings → Accounts to favourite there.", needsSignIn: true);
+        await Net.Gates[Site].WaitAsync(ct);
+        var (status, body, _) = await Net.WebAsync($"https://gelbooru.com/public/addfav.php?id={id}", null, Me.Cookie, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Tsugi", ct);
+        // Gelbooru answers 1 (already a favourite), 2 (not signed in) or 3 (added)
+        string b = body.Trim();
+        if (status != 200) throw new SiteException(Site, $"Gelbooru didn't take the favourite ({status}).", rateLimited: status == 429);
+        if (b == "2") throw new SiteException(Site, "Gelbooru says you're not signed in: sign in again in Settings → Accounts.", needsSignIn: true);
+    }
 }

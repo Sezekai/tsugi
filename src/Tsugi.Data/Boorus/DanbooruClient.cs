@@ -195,7 +195,8 @@ public sealed class DanbooruClient : SiteClient
     }
 
     /// <summary>Adds a favourite (used by favourites sync).</summary>
-    public async Task FavouriteAsync(long id, CancellationToken ct)
+    public override bool CanFavourite => Auth.Length > 0;
+    public override async Task FavouriteAsync(long id, CancellationToken ct)
     {
         if (Auth.Length == 0) throw new SiteException(Site, "Sign in to Danbooru to favourite.", needsSignIn: true);
         await Net.Gates[Site].WaitAsync(ct);

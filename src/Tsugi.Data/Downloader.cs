@@ -54,6 +54,8 @@ public sealed class Downloader
     public int Failed { get; private set; }
 
     public event Action<long, string>? ItemChanged;
+    /// <summary>A file was downloaded: the queue, the post and where it went (for the history and favouriting).</summary>
+    public event Action<long, Post, string>? ItemDone;
     public event Action? Changed;
     /// <summary>A queue run ended: "Finished: 6 downloaded, 2 skipped, 0 failed · took 2:04".</summary>
     public event Action<string>? Finished;
@@ -114,7 +116,8 @@ public sealed class Downloader
                 {
                     foreach (var q in _queues.ToList())
                     {
-                        var items = _db.QueueItems(q).Where(i => i.State == ItemState.Queued).ToList();
+                        // only the waiting items, a few at a time (a big queue isn't read whole for every file)
+                        var items = _db.NextQueued(q, 64);
                         if (items.Count == 0 && !_active.Any(a => a.Queue == q)) { _queues.Remove(q); continue; }
                         next = items.FirstOrDefault(i => bySite.GetValueOrDefault(i.Post.Site) < PerSite && !_active.Any(a => a.Queue == i.Queue && a.Key == i.Key));
                         if (next is not null) break;
@@ -151,7 +154,7 @@ public sealed class Downloader
         finally
         {
             // anything left marked as downloading goes back to waiting
-            foreach (var q in _db.Queues()) foreach (var i in _db.QueueItems(q.Id).Where(i => i.State == ItemState.Downloading)) _db.SetItem(i.Queue, i.Key, ItemState.Queued, "");
+            _db.ResetDownloading();
             Running = false;
             Progress?.Finish();
             string took = Human.Clock(_clock.Elapsed.TotalSeconds);
@@ -172,7 +175,7 @@ public sealed class Downloader
             if (_have.Downloaded(p) is { } dl) { Skip(item, $"Already downloaded: {dl}"); return; }
             if (p.FileUrl.Length == 0 || (p.Site == Site.Zerochan && p.FileSize == 0)) p = await _sites[p.Site].DetailsAsync(p, ct);
             if (_have.Owned(p) is { } own2) { Skip(item, $"You already have it: {own2}"); return; }
-            var queue = _db.Queues().FirstOrDefault(q => q.Id == item.Queue);
+            var queue = QueueOf(item.Queue);
             string folder = queue?.Folder is { Length: > 0 } f ? f : Path.Combine(AppPaths.Root, "Downloads", FileNames.Safe(queue?.Name ?? "Queue"));
             if (!Directory.Exists(folder))
             {
@@ -188,9 +191,23 @@ public sealed class Downloader
             _db.AddDownload(p, path);
             _db.SetItem(item.Queue, item.Key, ItemState.Done, path != Path.Combine(folder, name) ? $"Saved as {Path.GetFileName(path)} (the name was taken)" : "", path, p);
             Downloaded++;
+            try { ItemDone?.Invoke(item.Queue, p, path); } catch { }
         }
         catch (OperationCanceledException) { _db.SetItem(item.Queue, item.Key, ItemState.Queued, ""); }
         catch (Exception e) { Fail(item, p, e.Message); }
+    }
+
+    private readonly Dictionary<long, (QueueInfo? q, DateTime at)> _queueInfo = new();
+    /// <summary>A queue's name and folder, read once a minute at most (counting a big queue's items isn't free).</summary>
+    private QueueInfo? QueueOf(long id)
+    {
+        lock (_queueInfo)
+        {
+            if (_queueInfo.TryGetValue(id, out var c) && DateTime.UtcNow - c.at < TimeSpan.FromMinutes(1)) return c.q;
+            var q = _db.Queue(id);
+            _queueInfo[id] = (q, DateTime.UtcNow);
+            return q;
+        }
     }
 
     private void Skip(QueueItem item, string why) { _db.SetItem(item.Queue, item.Key, ItemState.Skipped, why); Skipped++; }

@@ -21,6 +21,23 @@ public sealed class QueueInfo
     public long Bytes { get; set; }
 }
 
+public enum HistoryKind { Search = 0, SavedTag = 1, Viewed = 2, Download = 3, QueueDownload = 4, Favourite = 5, Queued = 6 }
+
+/// <summary>One line of the History screen: a search, a saved tag opened, a picture viewed, a download, a favourite.</summary>
+public sealed class HistoryEntry
+{
+    public long Id { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+    public HistoryKind Kind { get; set; }
+    public string Title { get; set; } = "";
+    public string Detail { get; set; } = "";
+    /// <summary>What it's about, for finding repeats: the search text, the saved tag's id, the post's key.</summary>
+    public string Key { get; set; } = "";
+    public Post? Post { get; set; }
+    /// <summary>Anything else: a file's path, a queue's name.</summary>
+    public string Data { get; set; } = "";
+}
+
 public enum ItemState { Queued = 0, Done = 1, Failed = 2, Skipped = 3, Downloading = 4 }
 
 public sealed class QueueItem
@@ -41,15 +58,16 @@ public sealed class QueueItem
 /// </summary>
 public sealed class Db : IDisposable
 {
-    private readonly SqliteConnection _c;
-    private readonly object _lock = new();
+    // Each call opens its own pooled connection: with WAL, reads (the screen) never wait behind a long write (indexing,
+    // downloads). Writes are serialised by one lock so they don't fight over SQLite's single writer.
+    private readonly string _cs;
+    private readonly object _write = new();
     public static readonly JsonSerializerOptions Json = new() { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
     public Db(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        _c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Cache = SqliteCacheMode.Private }.ToString());
-        _c.Open();
+        _cs = new SqliteConnectionStringBuilder { DataSource = path, Cache = SqliteCacheMode.Private, Pooling = true, DefaultTimeout = 60 }.ToString();
         Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=OFF; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536;");
         Exec(@"
 CREATE TABLE IF NOT EXISTS posts(site INTEGER, id INTEGER, md5 TEXT, json TEXT, updated INTEGER, PRIMARY KEY(site, id));
@@ -73,16 +91,31 @@ CREATE TABLE IF NOT EXISTS fav_queue(site INTEGER, id INTEGER, state INTEGER, no
 CREATE TABLE IF NOT EXISTS tag_kinds(site INTEGER, name TEXT, kind INTEGER, PRIMARY KEY(site, name));
 CREATE TABLE IF NOT EXISTS zc_dates(id INTEGER PRIMARY KEY, at INTEGER);
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+CREATE INDEX IF NOT EXISTS queue_items_state ON queue_items(queue, state, added);
+CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, kind INTEGER, title TEXT, detail TEXT, key TEXT, post TEXT, data TEXT);
+CREATE INDEX IF NOT EXISTS history_at ON history(at);
+CREATE INDEX IF NOT EXISTS history_key ON history(kind, key);
 ");
     }
 
-    public void Dispose() { lock (_lock) _c.Dispose(); }
+    public void Dispose() { lock (_write) SqliteConnection.ClearAllPools(); }
+
+    private SqliteConnection Open()
+    {
+        var c = new SqliteConnection(_cs);
+        c.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-32768;";
+        cmd.ExecuteNonQuery();
+        return c;
+    }
 
     private void Exec(string sql, params (string, object?)[] p)
     {
-        lock (_lock)
+        lock (_write)
         {
-            using var cmd = _c.CreateCommand();
+            using var c = Open();
+            using var cmd = c.CreateCommand();
             cmd.CommandText = sql;
             foreach (var (k, v) in p) cmd.Parameters.AddWithValue(k, v ?? DBNull.Value);
             cmd.ExecuteNonQuery();
@@ -91,9 +124,9 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 
     private T Scalar<T>(string sql, T fallback, params (string, object?)[] p)
     {
-        lock (_lock)
         {
-            using var cmd = _c.CreateCommand();
+            using var c = Open();
+            using var cmd = c.CreateCommand();
             cmd.CommandText = sql;
             foreach (var (k, v) in p) cmd.Parameters.AddWithValue(k, v ?? DBNull.Value);
             var o = cmd.ExecuteScalar();
@@ -104,9 +137,9 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 
     private List<T> Rows<T>(string sql, Func<SqliteDataReader, T> read, params (string, object?)[] p)
     {
-        lock (_lock)
         {
-            using var cmd = _c.CreateCommand();
+            using var c = Open();
+            using var cmd = c.CreateCommand();
             cmd.CommandText = sql;
             foreach (var (k, v) in p) cmd.Parameters.AddWithValue(k, v ?? DBNull.Value);
             using var r = cmd.ExecuteReader();
@@ -119,10 +152,11 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
     /// <summary>Runs <paramref name="work"/> in one transaction (much faster for many writes).</summary>
     public void Batch(Action<SqliteConnection, SqliteTransaction> work)
     {
-        lock (_lock)
+        lock (_write)
         {
-            using var tx = _c.BeginTransaction();
-            work(_c, tx);
+            using var c = Open();
+            using var tx = c.BeginTransaction();
+            work(c, tx);
             tx.Commit();
         }
     }
@@ -171,9 +205,10 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
     {
         string json = JsonSerializer.Serialize(s, Json);
         if (s.Id > 0) { Exec("UPDATE searches SET json=$j WHERE id=$i", ("$j", json), ("$i", s.Id)); return s.Id; }
-        lock (_lock)
+        lock (_write)
         {
-            using var cmd = _c.CreateCommand();
+            using var c = Open();
+            using var cmd = c.CreateCommand();
             cmd.CommandText = "INSERT INTO searches(json) VALUES($j); SELECT last_insert_rowid();";
             cmd.Parameters.AddWithValue("$j", json);
             s.Id = (long)cmd.ExecuteScalar()!;
@@ -203,9 +238,10 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
     {
         string json = JsonSerializer.Serialize(c, Json);
         if (c.Id > 0) { Exec("UPDATE categories SET json=$j WHERE id=$i", ("$j", json), ("$i", c.Id)); return c.Id; }
-        lock (_lock)
+        lock (_write)
         {
-            using var cmd = _c.CreateCommand();
+            using var conn = Open();
+            using var cmd = conn.CreateCommand();
             cmd.CommandText = "INSERT INTO categories(json) VALUES($j); SELECT last_insert_rowid();";
             cmd.Parameters.AddWithValue("$j", json);
             c.Id = (long)cmd.ExecuteScalar()!;
@@ -248,9 +284,9 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
         if (searches.Count == 0) return (posts, from, added);
         string ids = string.Join(",", searches.Select(x => x.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var have = new HashSet<string>();
-        lock (_lock)
         {
-            using var cmd = _c.CreateCommand();
+            using var c = Open();
+            using var cmd = c.CreateCommand();
             cmd.CommandText = $"SELECT sp.search, sp.site, sp.id, sp.added, p.json FROM search_posts sp JOIN posts p ON p.site=sp.site AND p.id=sp.id WHERE sp.search IN ({ids})";
             using var r = cmd.ExecuteReader();
             while (r.Read())
@@ -320,11 +356,8 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
     // ---- queues ----
 
     public List<QueueInfo> Queues() => Rows(@"SELECT q.id, q.name, q.folder, q.pinned, q.created,
-            (SELECT COUNT(*) FROM queue_items i WHERE i.queue=q.id),
-            (SELECT COUNT(*) FROM queue_items i WHERE i.queue=q.id AND i.state=1),
-            (SELECT COUNT(*) FROM queue_items i WHERE i.queue=q.id AND i.state=2),
-            (SELECT COUNT(*) FROM queue_items i WHERE i.queue=q.id AND i.state=3)
-        FROM queues q", r => new QueueInfo
+            IFNULL(c.n, 0), IFNULL(c.done, 0), IFNULL(c.failed, 0), IFNULL(c.skipped, 0)
+        FROM queues q LEFT JOIN (SELECT queue, COUNT(*) n, SUM(state=1) done, SUM(state=2) failed, SUM(state=3) skipped FROM queue_items GROUP BY queue) c ON c.queue=q.id", r => new QueueInfo
     {
         Id = r.GetInt64(0), Name = r.GetString(1), Folder = r.IsDBNull(2) ? "" : r.GetString(2), Pinned = r.GetInt64(3) == 1,
         Created = FromTicks(r.GetInt64(4)) ?? DateTime.UtcNow, Count = r.GetInt32(5), Done = r.GetInt32(6), Failed = r.GetInt32(7), Skipped = r.GetInt32(8),
@@ -332,9 +365,10 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 
     public long AddQueue(string name, string folder)
     {
-        lock (_lock)
+        lock (_write)
         {
-            using var cmd = _c.CreateCommand();
+            using var c = Open();
+            using var cmd = c.CreateCommand();
             cmd.CommandText = "INSERT INTO queues(name, folder, pinned, created) VALUES($n, $f, 0, $c); SELECT last_insert_rowid();";
             cmd.Parameters.AddWithValue("$n", name); cmd.Parameters.AddWithValue("$f", folder); cmd.Parameters.AddWithValue("$c", DateTime.UtcNow.Ticks);
             return (long)cmd.ExecuteScalar()!;
@@ -387,6 +421,7 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
         });
     }
 
+    public void ResetDownloading() => Exec("UPDATE queue_items SET state=0, note='' WHERE state=4");
     public void RemoveFinished(long queue) => Exec("DELETE FROM queue_items WHERE queue=$q AND state IN (1, 3)", ("$q", queue));
     public void RetryFailed(long queue) => Exec("UPDATE queue_items SET state=0, note='' WHERE queue=$q AND state IN (2, 4)", ("$q", queue));
 
@@ -505,4 +540,67 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
     public void ForgetIndex() { Exec("DELETE FROM search_posts"); Exec("DELETE FROM index_state"); Exec("DELETE FROM posts WHERE NOT EXISTS (SELECT 1 FROM favs f WHERE f.site=posts.site AND f.id=posts.id)"); Exec("VACUUM"); }
     public void ForgetOwned() { Exec("DELETE FROM owned_files"); }
     public void ForgetDownloads() { Exec("DELETE FROM downloads"); }
+
+    // ---- the downloader's next items (only the ones waiting, oldest first) ----
+
+    public List<QueueItem> NextQueued(long queue, int limit) => Rows("SELECT queue, key, json, state, note, path, added FROM queue_items WHERE queue=$q AND state=0 ORDER BY added LIMIT $l", r => new QueueItem
+    {
+        Queue = r.GetInt64(0), Key = r.GetString(1), Post = JsonSerializer.Deserialize<Post>(r.GetString(2), Json) ?? new Post(), State = (ItemState)r.GetInt32(3),
+        Note = r.IsDBNull(4) ? "" : r.GetString(4), Path = r.IsDBNull(5) ? "" : r.GetString(5), Added = FromTicks(r.GetInt64(6)) ?? DateTime.UtcNow,
+    }, ("$q", queue), ("$l", limit));
+
+    public QueueInfo? Queue(long id) => Rows("SELECT id, name, folder, pinned, created FROM queues WHERE id=$i", r => new QueueInfo
+    {
+        Id = r.GetInt64(0), Name = r.GetString(1), Folder = r.IsDBNull(2) ? "" : r.GetString(2), Pinned = r.GetInt64(3) == 1, Created = FromTicks(r.GetInt64(4)) ?? DateTime.UtcNow,
+    }, ("$i", id)).FirstOrDefault();
+
+    // ---- history ----
+
+    /// <summary>Adds a line to the history. Viewing, searching or opening the same thing again moves it to the top instead of repeating it.</summary>
+    public void AddHistory(HistoryEntry h)
+    {
+        string post = h.Post is null ? "" : JsonSerializer.Serialize(h.Post, Json);
+        lock (_write)
+        {
+            using var c = Open();
+            using var tx = c.BeginTransaction();
+            if (h.Kind is HistoryKind.Search or HistoryKind.SavedTag or HistoryKind.Viewed && h.Key.Length > 0)
+            {
+                using var del = c.CreateCommand(); del.Transaction = tx;
+                del.CommandText = "DELETE FROM history WHERE kind=$k AND key=$key";
+                del.Parameters.AddWithValue("$k", (int)h.Kind); del.Parameters.AddWithValue("$key", h.Key);
+                del.ExecuteNonQuery();
+            }
+            using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO history(at, kind, title, detail, key, post, data) VALUES($a, $k, $t, $d, $key, $p, $x); SELECT last_insert_rowid();";
+            cmd.Parameters.AddWithValue("$a", h.At.ToUniversalTime().Ticks); cmd.Parameters.AddWithValue("$k", (int)h.Kind);
+            cmd.Parameters.AddWithValue("$t", h.Title); cmd.Parameters.AddWithValue("$d", h.Detail); cmd.Parameters.AddWithValue("$key", h.Key);
+            cmd.Parameters.AddWithValue("$p", post); cmd.Parameters.AddWithValue("$x", h.Data);
+            h.Id = (long)cmd.ExecuteScalar()!;
+            tx.Commit();
+        }
+    }
+
+    /// <summary>The history, newest first: only the kinds asked for, and (when given) only lines containing the words.</summary>
+    public List<HistoryEntry> History(IReadOnlyCollection<HistoryKind>? kinds, string find, int limit)
+    {
+        string where = "1=1";
+        if (kinds is { Count: > 0 }) where += $" AND kind IN ({string.Join(",", kinds.Select(k => (int)k))})";
+        if (find.Trim().Length > 0) where += " AND (title LIKE $f OR detail LIKE $f OR data LIKE $f)";
+        return Rows($"SELECT id, at, kind, title, detail, key, post, data FROM history WHERE {where} ORDER BY at DESC LIMIT $l", r => new HistoryEntry
+        {
+            Id = r.GetInt64(0), At = FromTicks(r.GetInt64(1)) ?? DateTime.UtcNow, Kind = (HistoryKind)r.GetInt32(2), Title = r.GetString(3), Detail = r.GetString(4), Key = r.GetString(5),
+            Post = r.IsDBNull(6) || r.GetString(6).Length == 0 ? null : JsonSerializer.Deserialize<Post>(r.GetString(6), Json), Data = r.IsDBNull(7) ? "" : r.GetString(7),
+        }, ("$f", "%" + find.Trim() + "%"), ("$l", limit));
+    }
+
+    public Dictionary<HistoryKind, int> HistoryCounts() => Rows("SELECT kind, COUNT(*) FROM history GROUP BY kind", r => ((HistoryKind)r.GetInt32(0), r.GetInt32(1))).ToDictionary(x => x.Item1, x => x.Item2);
+
+    public void DeleteHistory(long id) => Exec("DELETE FROM history WHERE id=$i", ("$i", id));
+
+    public void ClearHistory(IReadOnlyCollection<HistoryKind>? kinds)
+    {
+        if (kinds is { Count: > 0 }) Exec($"DELETE FROM history WHERE kind IN ({string.Join(",", kinds.Select(k => (int)k))})");
+        else Exec("DELETE FROM history");
+    }
 }

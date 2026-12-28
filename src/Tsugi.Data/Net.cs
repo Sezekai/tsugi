@@ -61,6 +61,22 @@ public static class Net
 
     public static readonly HttpClient Client = Make();
 
+    /// <summary>One request outside the shared client, for a site's own web pages (signing in, favouriting): a form or a GET,
+    /// with the given cookies (or none, to collect the ones the site sets). Doesn't follow redirects.</summary>
+    public static async Task<(int status, string body, CookieCollection cookies)> WebAsync(string url, IEnumerable<KeyValuePair<string, string>>? form, string? cookie, string agent, CancellationToken ct)
+    {
+        var jar = new CookieContainer();
+        using var h = new HttpClientHandler { CookieContainer = jar, UseCookies = cookie is null, AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All };
+        using var c = new HttpClient(h) { Timeout = TimeSpan.FromSeconds(30) };
+        using var req = new HttpRequestMessage(form is null ? HttpMethod.Get : HttpMethod.Post, url);
+        req.Headers.UserAgent.ParseAdd(agent);
+        if (cookie is not null) req.Headers.TryAddWithoutValidation("Cookie", cookie);
+        if (form is not null) req.Content = new FormUrlEncodedContent(form);
+        using var resp = await c.SendAsync(req, ct);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        return ((int)resp.StatusCode, body, jar.GetCookies(new Uri(url)));
+    }
+
     private static HttpClient Make()
     {
         var h = new SocketsHttpHandler

@@ -12,7 +12,7 @@ namespace Tsugi.Data.Boorus;
 public sealed class ZerochanClient : SiteClient
 {
     public const string Base = "https://www.zerochan.net";
-    public const int Limit = 250;
+    public const int Limit = 200;          // Zerochan sends at most 200 a page, whatever is asked
     public ZerochanClient(AccountStore a) : base(a) { }
     public override Site Site => Site.Zerochan;
     protected override string Agent => Net.UserAgent(Me.User);
@@ -28,7 +28,9 @@ public sealed class ZerochanClient : SiteClient
         if (string.IsNullOrWhiteSpace(Me.User)) throw new SiteException(Site, "Zerochan needs your user name: add it in Settings → Accounts.", needsSignIn: true);
         int page = int.TryParse(cursor, out int pg) ? pg : 1;
         string text;
-        try { text = await GetText($"{Base}/{PathOf(query)}?json&l={Limit}&p={page}&s=id", ct); }
+        // "fav:name" is someone's favourites (Zerochan keeps them at /fav/name)
+        string path = query.StartsWith("fav:", StringComparison.OrdinalIgnoreCase) ? "fav/" + Uri.EscapeDataString(query[4..].Trim()) : PathOf(query);
+        try { text = await GetText($"{Base}/{path}?json&l={Limit}&p={page}" + (path.StartsWith("fav/") ? "" : "&s=id"), ct); }
         catch (SiteException e) when (e.Message.Contains("404")) { return new SearchPage(new(), null, 0); }
         JsonDocument doc;
         try { doc = Net.ParseLenient(text); }
@@ -38,6 +40,18 @@ public sealed class ZerochanClient : SiteClient
         if (doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
             foreach (var e in items.EnumerateArray()) posts.Add(Parse(e));
         return new SearchPage(posts, posts.Count >= Limit ? (page + 1).ToString() : null);
+    }
+
+    /// <summary>How many posts a tag has: Zerochan's JSON doesn't say, its page does ("Zerochan has 72,823 Yu-Gi-Oh! anime images").</summary>
+    public override async Task<int?> CountAsync(string query, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(Me.User) || query.Trim().Length == 0) return null;
+        string html;
+        try { html = await GetText($"{Base}/{PathOf(query)}", ct); }
+        catch (SiteException e) when (e.Message.Contains("404")) { return 0; }
+        var m = Regex.Match(html, @"Zerochan has ([\d,]+) ");
+        if (!m.Success) m = Regex.Match(html, @"([\d,]+) [^<>]{0,80}? images");
+        return m.Success && int.TryParse(m.Groups[1].Value.Replace(",", ""), out int n) ? n : null;
     }
 
     public static string Dots(string tag) => tag.Trim().Replace(' ', '.');
@@ -113,5 +127,32 @@ public sealed class ZerochanClient : SiteClient
         if (string.IsNullOrWhiteSpace(Me.User)) return "Not set up: add your Zerochan user name.";
         try { await SearchAsync("Xenogears", null, ct); return null; }
         catch (SiteException e) { return e.Message; }
+    }
+
+    // ---- favourites: signed in to the website once (its cookie is kept), then the site's own Favourite button ----
+
+    public override bool NeedsWebSignIn => true;
+    public override bool CanFavourite => Me.Cookie.Contains("z_hash=");
+    public override string? FavouritesQuery => Me.User.Length > 0 ? "fav:" + Me.User : null;
+
+    public override async Task<string?> SignInWebAsync(string user, string password, CancellationToken ct)
+    {
+        var (status, _, cookies) = await Net.WebAsync($"{Base}/login",
+            new Dictionary<string, string> { ["ref"] = "/", ["name"] = user, ["password"] = password, ["login"] = "Login" }, null, Agent, ct);
+        string? id = cookies["z_id"]?.Value, hash = cookies["z_hash"]?.Value;
+        if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(hash))
+            return status is 200 or 302 ? "Zerochan didn't sign you in: check the user name and password." : $"Zerochan answered {status}.";
+        Me.Cookie = $"z_id={id}; z_hash={hash}";
+        if (Me.User.Length == 0) Me.User = user;
+        return null;
+    }
+
+    public override async Task FavouriteAsync(long id, CancellationToken ct)
+    {
+        if (!CanFavourite) throw new SiteException(Site, "Sign in to Zerochan's website in Settings → Accounts to favourite there.", needsSignIn: true);
+        await Net.Gates[Site].WaitAsync(ct);
+        var (status, body, _) = await Net.WebAsync($"{Base}/fav", new Dictionary<string, string> { ["id"] = id.ToString(), ["ajax"] = "1" }, Me.Cookie, Agent, ct);
+        if (status is 401 or 403 || body.Contains("name=\"password\"")) throw new SiteException(Site, "Zerochan says you're not signed in: sign in again in Settings → Accounts.", needsSignIn: true);
+        if (status is < 200 or >= 400) throw new SiteException(Site, $"Zerochan didn't take the favourite ({status}).", rateLimited: status == 429);
     }
 }
