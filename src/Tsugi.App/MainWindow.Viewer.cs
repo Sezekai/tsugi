@@ -147,7 +147,7 @@ public partial class MainWindow
         var stripDock = new DockPanel();
         _vStripTabs = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
         DockPanel.SetDock(_vStripTabs, Dock.Top); stripDock.Children.Add(_vStripTabs);
-        _vStripSlider = new Slider { Orientation = Orientation.Vertical, Minimum = 0, Maximum = 1, IsMoveToPointEnabled = true, IsDirectionReversed = true, Margin = new Thickness(6, 0, 0, 0), ToolTip = "Move along the set (or use the mouse wheel over the pictures)" };
+        _vStripSlider = new Slider { Style = Ui.S("VSlider"), Minimum = 0, Maximum = 1, IsMoveToPointEnabled = true, IsDirectionReversed = true, Margin = new Thickness(6, 0, 0, 0), ToolTip = "Move along the set (or use the mouse wheel over the pictures)" };
         DockPanel.SetDock(_vStripSlider, Dock.Right); stripDock.Children.Add(_vStripSlider);
         _vStripRow = new StackPanel { Orientation = Orientation.Vertical };
         _vStripScroll = new ScrollViewer { Content = _vStripRow, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
@@ -489,7 +489,7 @@ public partial class MainWindow
                 ToolTip = favs.Count > 0 ? "Take it out of your favourites on " + string.Join(", ", favs.Select(c => Sites.Name(c.Site))) : "Favourite it on your accounts (V)" };
             fb.Click += (_, _) => { if (favs.Count > 0) _ = Unfavourite(favs); else _ = Favourite(new() { e }).ContinueWith(_ => { if (CurPost == p) ShowInViewer(_vIndex); }, TaskScheduler.FromCurrentSynchronizationContext()); };
             favRow.Children.Add(fb);
-            Info("Your favourite", null, favRow);
+            Info("Favourited", null, favRow);
         }
         s.Children.Add(info);
         // downloaded? (asks the database, so it's read in the background)

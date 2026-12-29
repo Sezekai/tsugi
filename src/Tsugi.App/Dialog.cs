@@ -13,7 +13,7 @@ public static class Dialog
     {
         var w = new Window
         {
-            Owner = owner, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = Brushes.Transparent,
+            Owner = owner, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = false, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1),
             SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
             FontFamily = (FontFamily)Application.Current.Resources["AppFont"], FontSize = 13,
         };
@@ -31,12 +31,11 @@ public static class Dialog
         stack.Children.Add(buttons);
         w.Content = new Border
         {
-            Child = stack, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(16),
+            Child = stack, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), Padding = new Thickness(18, 16, 18, 16),
 
         };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
-        w.ShowDialog();
+        Ui.Round(w); w.ShowDialog();
         return ok;
     }
 
@@ -47,7 +46,7 @@ public static class Dialog
     {
         var w = new Window
         {
-            Owner = owner, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = Brushes.Transparent,
+            Owner = owner, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = false, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1),
             SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
             FontFamily = (FontFamily)Application.Current.Resources["AppFont"], FontSize = (double)Application.Current.Resources["BaseSize"],
         };
@@ -74,8 +73,7 @@ public static class Dialog
         stack.Children.Add(buttons);
         w.Content = new Border
         {
-            Child = stack, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(16),
+            Child = stack, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), Padding = new Thickness(18, 16, 18, 16),
 
         };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
@@ -86,7 +84,7 @@ public static class Dialog
             int dot = box.Text.LastIndexOf('.');
             if (dot > 0) box.Select(0, dot); else box.SelectAll();
         };
-        w.ShowDialog();
+        Ui.Round(w); w.ShowDialog();
         return result;
     }
 
@@ -95,7 +93,7 @@ public static class Dialog
     {
         var w = new Window
         {
-            Owner = owner, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = Brushes.Transparent,
+            Owner = owner, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = false, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1),
             SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
             FontFamily = (FontFamily)Application.Current.Resources["AppFont"], FontSize = (double)Application.Current.Resources["BaseSize"],
         };
@@ -120,12 +118,11 @@ public static class Dialog
         stack.Children.Add(buttons);
         w.Content = new Border
         {
-            Child = stack, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(16),
+            Child = stack, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), Padding = new Thickness(18, 16, 18, 16),
 
         };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
-        w.ShowDialog();
+        Ui.Round(w); w.ShowDialog();
         return (pick, all.IsChecked == true);
     }
 
@@ -134,7 +131,7 @@ public static class Dialog
     {
         var w = new Window
         {
-            Owner = owner, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = Brushes.Transparent,
+            Owner = owner, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = false, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1),
             SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
             FontFamily = (FontFamily)Application.Current.Resources["AppFont"], FontSize = (double)Application.Current.Resources["BaseSize"],
             MaxHeight = owner.ActualHeight > 200 ? owner.ActualHeight - 40 : 800,
@@ -156,12 +153,11 @@ public static class Dialog
         dock.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         w.Content = new Border
         {
-            Child = dock, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(16),
+            Child = dock, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), Padding = new Thickness(18, 16, 18, 16),
 
         };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
-        w.ShowDialog();
+        Ui.Round(w); w.ShowDialog();
         return ok;
     }
 
@@ -173,7 +169,7 @@ public static class Dialog
     {
         var w = new Window
         {
-            Owner = owner, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = Brushes.Transparent,
+            Owner = owner, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = false, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1),
             SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
             FontFamily = (FontFamily)Application.Current.Resources["AppFont"], FontSize = (double)Application.Current.Resources["BaseSize"],
             MaxHeight = owner.ActualHeight > 200 ? owner.ActualHeight - 40 : 800,
@@ -197,12 +193,11 @@ public static class Dialog
         dock.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 6, 0, 0) });
         w.Content = new Border
         {
-            Child = dock, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(16),
+            Child = dock, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), Padding = new Thickness(18, 16, 18, 16),
 
         };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
-        w.ShowDialog();
+        Ui.Round(w); w.ShowDialog();
         return pick;
     }
 }

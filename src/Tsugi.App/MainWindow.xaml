@@ -29,8 +29,8 @@
             </Grid.ColumnDefinitions>
             <Border Grid.ColumnSpan="5" VerticalAlignment="Bottom" Height="1" Background="{DynamicResource Line}"/>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="28,0,32,0">
+                <Image Source="Assets/tsugi.png" Width="30" Height="30" Margin="0,0,11,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
                 <TextBlock Text="Tsugi" FontFamily="{DynamicResource HeadFont}" FontSize="26" VerticalAlignment="Center"/>
-                <TextBlock Text="継ぎ" FontFamily="{DynamicResource HeadFont}" FontSize="15" Foreground="{DynamicResource Accent}" Margin="9,5,0,0" VerticalAlignment="Center"/>
                 <TextBlock x:Name="VersionText" FontSize="11" Foreground="{DynamicResource Faint}" Margin="10,6,0,0" VerticalAlignment="Center" ToolTip="The version you're running"/>
                 <TextBlock x:Name="ScreenText" Visibility="Collapsed"/>
             </StackPanel>

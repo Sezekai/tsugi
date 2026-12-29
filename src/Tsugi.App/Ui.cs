@@ -23,15 +23,39 @@ public static class Ui
         var card = new Border
         {
             Child = content, Width = width, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1),
-            CornerRadius = (CornerRadius)Application.Current.Resources["Rp"], Padding = new Thickness(16, 14, 16, 16), Margin = new Thickness(0, 4, 0, 0),
+            Padding = new Thickness(16, 14, 16, 16),
         };
         TextElement.SetForeground(card, R("Text"));
         TextElement.SetFontFamily(card, (FontFamily)Application.Current.Resources["AppFont"]);
         TextElement.SetFontSize(card, (double)Application.Current.Resources["BaseSize"]);
-        var p = new Popup { Child = card, PlacementTarget = anchor, Placement = place, StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.None, Focusable = true };
+        // not see-through: a see-through pop-up makes Windows copy every redraw back from the graphics card, which makes hovering
+        // and typing in it sluggish. Windows 11 rounds its corners instead.
+        var p = new Popup { Child = card, PlacementTarget = anchor, Placement = place, VerticalOffset = place == PlacementMode.Bottom ? 4 : 0, StaysOpen = false, AllowsTransparency = false, PopupAnimation = PopupAnimation.None, Focusable = true };
+        p.Opened += (_, _) => Round(card);
         card.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) { p.IsOpen = false; e.Handled = true; } };
         LastPop = p;
         return p;
+    }
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    /// <summary>Asks Windows 11 to round a window's corners (pop-ups and dialogs aren't see-through, so they can't round their own).</summary>
+    public static void Round(Visual inWindow)
+    {
+        try
+        {
+            if (PresentationSource.FromVisual(inWindow) is System.Windows.Interop.HwndSource src) { int round = 3; DwmSetWindowAttribute(src.Handle, 33, ref round, 4); }
+        }
+        catch { }
+    }
+
+    public static void Round(Window w)
+    {
+        w.SourceInitialized += (_, _) =>
+        {
+            try { var h = new System.Windows.Interop.WindowInteropHelper(w).Handle; int round = 2; DwmSetWindowAttribute(h, 33, ref round, 4); } catch { }
+        };
     }
 
     /// <summary>The last pop-out and menu opened (for the self-test's pictures).</summary>

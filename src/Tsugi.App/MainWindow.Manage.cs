@@ -90,7 +90,7 @@ public partial class MainWindow
             Category c => CatRow(c),
             _ => new Border(),
         });
-        _mgCatCount!.Text = $"{_categories.Count:N0} collections" + (_mgCats.Count > 0 ? $" · {_mgCats.Count:N0} ticked" : "") + " · click a name to show its saved tags";
+        _mgCatCount!.Text = Human.Count(_categories.Count, "collection", "collections") + (_mgCats.Count > 0 ? $" · {_mgCats.Count:N0} ticked" : "") + " · click a name to show its saved tags";
 
         var tags = ManagedTags().ToList();
         _mgTagList.Set(tags.Count == 0 ? new List<object> { "empty" } : tags.Cast<object>().ToList(), o => o is SavedSearch s ? TagRow(s) : Ui.Note("No saved tags here."));
