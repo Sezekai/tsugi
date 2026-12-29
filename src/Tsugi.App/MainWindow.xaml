@@ -170,6 +170,12 @@
                                         <TextBlock Text="Reset" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
+                                <Button x:Name="NewPostsBtn" DockPanel.Dock="Left" Style="{StaticResource Link}" Click="OnShowNewPosts" Margin="4,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" Foreground="{DynamicResource Accent}" ToolTip="Saved tags in this view have finished indexing: read the view again to show their new posts">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE895;" FontFamily="{DynamicResource IconFont}" FontSize="12" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                                        <TextBlock Text="Show new posts" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
                                 <WrapPanel x:Name="Chips" Orientation="Horizontal" Margin="8,0,8,0" VerticalAlignment="Center"/>
                             </DockPanel>
                         </StackPanel>

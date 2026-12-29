@@ -182,6 +182,8 @@ public partial class MainWindow
             ("← →  ·  Page Up/Down", "Previous / next"), ("↑ ↓  ·  + −  ·  wheel", "Zoom (↑ ↓ is the volume for videos)"), ("0  ·  1  ·  double-click", "Fit / actual size"),
             ("D", "Download (Save As)"), ("Q", "Add to a queue"), ("V", "Favourite"), ("N", "Notes over the picture on or off"), ("H", "Side panel"), ("Space", "Play or pause a video"),
             ("Shift+←  ·  Shift+→", "5 seconds back / on"), ("Esc  ·  mouse back", "Back to the grid"), ("Shift+click a tag", "Add it to this search"),
+            ("Ctrl+←  ·  Ctrl+→", "Previous / next in the parent and children, or the pool"), ("Alt+↑  ·  Alt+↓", "Switch between pools (and parent and children)"),
+            ("P", "Hide or show the pools and parent/children strip (stays until you press P again or go back to the grid)"),
         }),
         ("Dialogs and the queue picker", new[] { ("Enter", "Confirm (in the queue picker: add, or make the queue you typed)"), ("↑ ↓", "Choose"), ("Esc", "Cancel") }),
     };
@@ -279,6 +281,8 @@ public partial class MainWindow
         if (key == Key.F11) { ToggleFullScreen(); e.Handled = true; return; }
         if (mods == ModifierKeys.Control && key == Key.F) { FocusSearch(); e.Handled = true; return; }
         if (Typing) return;
+        if (ViewerOpen && mods == ModifierKeys.Control && key is Key.Left or Key.Right) { StripStep(key == Key.Right ? 1 : -1); e.Handled = true; return; }
+        if (ViewerOpen && mods == ModifierKeys.Alt && key is Key.Up or Key.Down) { StripTabStep(key == Key.Down ? 1 : -1); e.Handled = true; return; }
         if (ViewerOpen && mods != ModifierKeys.Control && ViewerKey(key, mods)) { e.Handled = true; return; }
         if (key == Key.Back && mods == ModifierKeys.None) { GoBack(); e.Handled = true; return; }
         bool handled = true;

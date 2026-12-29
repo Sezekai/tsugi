@@ -50,7 +50,9 @@ public sealed class AppSettings
     public List<SortLevel> DefaultSort { get; set; } = new() { new SortLevel(SortKey.Posted, true) };
     public HashSet<Site> DefaultOff { get; set; } = new();
     public int LiveOnlyAbove { get; set; } = 20000;
-    public int FullRefreshDays { get; set; } = 7;
+    public int FullRefreshDays { get; set; } = 30;
+    /// <summary>Hours between checks of a saved tag for new posts (opening the saved tag checks it at once).</summary>
+    public int CheckEveryHours { get; set; } = 12;
     public bool CheckOnStart { get; set; } = true;
     public List<FilterPreset> Presets { get; set; } = new();
 

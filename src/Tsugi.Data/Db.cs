@@ -62,7 +62,14 @@ public sealed class Db : IDisposable
     // downloads). Writes are serialised by one lock so they don't fight over SQLite's single writer.
     private readonly string _cs;
     private readonly object _write = new();
-    public static readonly JsonSerializerOptions Json = new() { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
+    public static readonly JsonSerializerOptions Json = new() { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals, Converters = { new SharedStringsConverter() } };
+
+    /// <summary>
+    /// Posts already read, shared by every view and tab, so opening a view again (or reloading it after indexing) reads only what
+    /// changed, and two views of the same posts don't hold two copies. Held weakly: posts no view shows any more are let go.
+    /// </summary>
+    private readonly Dictionary<(int site, long id), (long updated, WeakReference<Post> post)> _postCache = new();
+    private readonly object _cacheLock = new();
 
     public Db(string path)
     {
@@ -72,6 +79,7 @@ public sealed class Db : IDisposable
         Exec(@"
 CREATE TABLE IF NOT EXISTS posts(site INTEGER, id INTEGER, md5 TEXT, json TEXT, updated INTEGER, PRIMARY KEY(site, id));
 CREATE INDEX IF NOT EXISTS posts_md5 ON posts(md5);
+CREATE INDEX IF NOT EXISTS posts_light ON posts(site, id, updated, md5);
 CREATE TABLE IF NOT EXISTS searches(id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT);
 CREATE TABLE IF NOT EXISTS categories(id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT);
 CREATE TABLE IF NOT EXISTS search_posts(search INTEGER, site INTEGER, id INTEGER, added INTEGER, PRIMARY KEY(search, site, id));
@@ -275,7 +283,8 @@ CREATE INDEX IF NOT EXISTS history_key ON history(kind, key);
         return added;
     }
 
-    /// <summary>Every indexed post of the given saved tags, with which tags each came from.</summary>
+    /// <summary>Every indexed post of the given saved tags, with which tags each came from. Posts already in memory (from another
+    /// view, or this one before it was reloaded) are reused unless they've changed; the rest are read in parallel.</summary>
     public (List<Post> posts, Dictionary<string, List<long>> from, Dictionary<string, long> added) LoadSearches(IReadOnlyCollection<long> searches)
     {
         var posts = new List<Post>();
@@ -283,22 +292,85 @@ CREATE INDEX IF NOT EXISTS history_key ON history(kind, key);
         var added = new Dictionary<string, long>();
         if (searches.Count == 0) return (posts, from, added);
         string ids = string.Join(",", searches.Select(x => x.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        var have = new HashSet<string>();
+        var rows = new List<(int site, long id, long updated)>();
+        var index = new Dictionary<(int, long), int>();
+        var toRead = new List<(int row, int site, long id)>();
         {
             using var c = Open();
             using var cmd = c.CreateCommand();
-            cmd.CommandText = $"SELECT sp.search, sp.site, sp.id, sp.added, p.json FROM search_posts sp JOIN posts p ON p.site=sp.site AND p.id=sp.id WHERE sp.search IN ({ids})";
+            // which posts, which saved tags each is in, and when each was last changed (no post text yet)
+            cmd.CommandText = $"SELECT sp.search, sp.site, sp.id, sp.added, p.updated FROM search_posts sp JOIN posts p ON p.site=sp.site AND p.id=sp.id WHERE sp.search IN ({ids})";
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
-                string key = PostKey.Of((Site)r.GetInt32(1), r.GetInt64(2));
+                int site = r.GetInt32(1); long id = r.GetInt64(2);
+                string key = PostKey.Of((Site)site, id);
                 (from.TryGetValue(key, out var l) ? l : from[key] = new()).Add(r.GetInt64(0));
                 long a = r.GetInt64(3);
                 if (!added.TryGetValue(key, out long old) || a > old) added[key] = a;
-                if (have.Add(key)) posts.Add(JsonSerializer.Deserialize<Post>(r.GetString(4), Json)!);
+                if (!index.ContainsKey((site, id))) { index[(site, id)] = rows.Count; rows.Add((site, id, r.IsDBNull(4) ? 0 : r.GetInt64(4))); }
             }
         }
+        var result = new Post?[rows.Count];
+        lock (_cacheLock)
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var (site, id, updated) = rows[i];
+                if (_postCache.TryGetValue((site, id), out var c) && c.updated == updated && c.post.TryGetTarget(out var p)) result[i] = p;
+                else toRead.Add((i, site, id));
+            }
+        if (toRead.Count > 0)
+        {
+            // the posts' text, read in one pass and turned into posts on every core a few thousand at a time (so the text of
+            // every post is never in memory at once)
+            var batch = new List<(int row, string json)>(4000);
+            void Flush()
+            {
+                var b = batch.ToArray(); batch.Clear();
+                Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, b.Length, 500), range =>
+                {
+                    for (int k = range.Item1; k < range.Item2; k++)
+                        try { if (JsonSerializer.Deserialize<Post>(b[k].json, Json) is { } p) { p.Ext = SharedStringsConverter.Share(p.Ext); p.Uploader = SharedStringsConverter.Share(p.Uploader); result[b[k].row] = p; } } catch { }
+                });
+            }
+            if (toRead.Count > rows.Count / 2)
+            {
+                using var c = Open();
+                using var cmd = c.CreateCommand();
+                cmd.CommandText = $"SELECT sp.site, sp.id, p.json FROM search_posts sp JOIN posts p ON p.site=sp.site AND p.id=sp.id WHERE sp.search IN ({ids})";
+                using var r = cmd.ExecuteReader();
+                var want = toRead.Select(t => (t.site, t.id)).ToHashSet();
+                while (r.Read())
+                {
+                    var k = (r.GetInt32(0), r.GetInt64(1));
+                    if (want.Remove(k) && index.TryGetValue(k, out int row)) { batch.Add((row, r.GetString(2))); if (batch.Count >= 4000) Flush(); }
+                }
+            }
+            else
+            {
+                using var c = Open();
+                using var cmd = c.CreateCommand();
+                cmd.CommandText = "SELECT json FROM posts WHERE site=$s AND id=$i";
+                var ps = cmd.Parameters.Add("$s", SqliteType.Integer); var pi = cmd.Parameters.Add("$i", SqliteType.Integer);
+                foreach (var t in toRead) { ps.Value = t.site; pi.Value = t.id; if (cmd.ExecuteScalar() is string j) { batch.Add((t.row, j)); if (batch.Count >= 4000) Flush(); } }
+            }
+            Flush();
+            lock (_cacheLock)
+                foreach (var t in toRead)
+                    if (result[t.row] is { } p) _postCache[(t.site, t.id)] = (rows[t.row].updated, new WeakReference<Post>(p));
+        }
+        foreach (var p in result) if (p is not null) posts.Add(p);
         return (posts, from, added);
+    }
+
+    /// <summary>Lets go of cache entries whose posts are gone (run now and then).</summary>
+    public void TrimPostCache()
+    {
+        lock (_cacheLock)
+        {
+            var dead = _postCache.Where(kv => !kv.Value.post.TryGetTarget(out _)).Select(kv => kv.Key).ToList();
+            foreach (var k in dead) _postCache.Remove(k);
+        }
     }
 
     public int CountInSearch(long search) => Scalar("SELECT COUNT(*) FROM search_posts WHERE search=$q", 0, ("$q", search));

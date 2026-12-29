@@ -79,9 +79,14 @@ public static class Blend
         return "k:" + p.Key;
     }
 
-    /// <summary>Fills each tile's per-site rank (0..1) for score and favourites.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<List<Entry>, object> Ranked = new();
+
+    /// <summary>Fills each tile's per-site rank (0..1) for score and favourites (once per list: filtering and sorting again
+    /// doesn't change a post's place among its site's posts).</summary>
     public static void Rank(List<Entry> entries)
     {
+        if (Ranked.TryGetValue(entries, out var n) && (int)n == entries.Count) return;
+        Ranked.AddOrUpdate(entries, entries.Count);
         var all = entries.SelectMany(e => e.Copies).ToList();
         var scoreRank = Ranks(all, p => p.Score);
         var favRank = Ranks(all, p => p.FavCount);
@@ -90,17 +95,17 @@ public static class Blend
             double? s = null, f = null;
             foreach (var c in e.Copies)
             {
-                if (scoreRank.TryGetValue(c.Key, out double r) && (s is null || r > s)) s = r;
-                if (favRank.TryGetValue(c.Key, out double r2) && (f is null || r2 > f)) f = r2;
+                if (scoreRank.TryGetValue(c, out double r) && (s is null || r > s)) s = r;
+                if (favRank.TryGetValue(c, out double r2) && (f is null || r2 > f)) f = r2;
             }
             e.ScoreRank = s; e.FavRank = f;
         }
     }
 
     /// <summary>Each post's place among its own site's posts by a value: 1 for the highest, 0 for the lowest; equal values share a place.</summary>
-    private static Dictionary<string, double> Ranks(List<Post> posts, Func<Post, int?> value)
+    private static Dictionary<Post, double> Ranks(List<Post> posts, Func<Post, int?> value)
     {
-        var res = new Dictionary<string, double>();
+        var res = new Dictionary<Post, double>(ReferenceEqualityComparer.Instance);
         foreach (var g in posts.Where(p => value(p).HasValue).GroupBy(p => p.Site))
         {
             var sorted = g.OrderBy(p => value(p)!.Value).ToList();
@@ -111,7 +116,7 @@ public static class Blend
                 int j = i; int v = value(sorted[i])!.Value;
                 while (j + 1 < n && value(sorted[j + 1])!.Value == v) j++;
                 double place = n == 1 ? 1 : ((i + j) / 2.0) / (n - 1);
-                for (int k = i; k <= j; k++) res[sorted[k].Key] = place;
+                for (int k = i; k <= j; k++) res[sorted[k]] = place;
                 i = j + 1;
             }
         }
@@ -141,33 +146,50 @@ public static class Blend
         }
 
         var rnd = new Random(randomSeed);
-        var randomKey = sort.Any(s => s.Key == SortKey.Random) ? kept.ToDictionary(e => e, _ => rnd.Next()) : null;
-        // no sort at all: the order given (a pool's own order)
-        if (sort.Count > 0) kept.Sort((a, b) =>
+        // no sort at all: the order given (a pool's own order). Otherwise each tile's values are worked out once, then sorted.
+        if (sort.Count > 0 && kept.Count > 1)
         {
-            foreach (var lvl in sort)
+            int n = kept.Count;
+            var vals = new double?[sort.Count][];
+            var names = new string?[sort.Count][];
+            for (int l = 0; l < sort.Count; l++)
             {
-                int c;
-                if (lvl.Key == SortKey.Random) c = randomKey![a].CompareTo(randomKey[b]);
-                else if (lvl.Key == SortKey.SavedTag && searchName is not null) c = string.Compare(searchName(a), searchName(b), StringComparison.OrdinalIgnoreCase);
-                else
-                {
-                    double? va = Value(a, lvl.Key, indexedAt), vb = Value(b, lvl.Key, indexedAt);
-                    if (va is null && vb is null) c = 0;
-                    else if (va is null) { c = 1; goto done; }      // missing values go last whichever way
-                    else if (vb is null) { c = -1; goto done; }
-                    else c = va.Value.CompareTo(vb.Value);
-                }
-                if (lvl.Descending) c = -c;
-                done:
-                if (c != 0) return c;
+                var key = sort[l].Key;
+                if (key == SortKey.Random) { var r = new double?[n]; for (int i = 0; i < n; i++) r[i] = rnd.Next(); vals[l] = r; }
+                else if (key == SortKey.SavedTag && searchName is not null) { var nm = new string?[n]; for (int i = 0; i < n; i++) nm[i] = searchName(kept[i]); names[l] = nm; }
+                else { var v = new double?[n]; for (int i = 0; i < n; i++) v[i] = Value(kept[i], key, indexedAt); vals[l] = v; }
             }
-            // steady order: newest first, then by site and number
-            int d = b.Created.CompareTo(a.Created);
-            if (d != 0) return d;
-            d = a.Best.Site.CompareTo(b.Best.Site);
-            return d != 0 ? d : b.Best.Id.CompareTo(a.Best.Id);
-        });
+            var created = new long[n]; var site = new int[n]; var id = new long[n];
+            for (int i = 0; i < n; i++) { var e = kept[i]; created[i] = e.Created.Ticks; site[i] = (int)e.Best.Site; id[i] = e.Best.Id; }
+            var order = new int[n];
+            for (int i = 0; i < n; i++) order[i] = i;
+            Array.Sort(order, (a, b) =>
+            {
+                for (int l = 0; l < sort.Count; l++)
+                {
+                    int c;
+                    if (names[l] is { } nm) c = string.Compare(nm[a], nm[b], StringComparison.OrdinalIgnoreCase);
+                    else
+                    {
+                        double? va = vals[l][a], vb = vals[l][b];
+                        if (va is null && vb is null) c = 0;
+                        else if (va is null) return 1;      // missing values go last whichever way
+                        else if (vb is null) return -1;
+                        else c = va.Value.CompareTo(vb.Value);
+                    }
+                    if (sort[l].Descending) c = -c;
+                    if (c != 0) return c;
+                }
+                // steady order: newest first, then by site and number
+                int d = created[b].CompareTo(created[a]);
+                if (d != 0) return d;
+                d = site[a].CompareTo(site[b]);
+                return d != 0 ? d : id[b].CompareTo(id[a]);
+            });
+            var sorted = new List<Entry>(n);
+            foreach (int i in order) sorted.Add(kept[i]);
+            kept = sorted;
+        }
         return new BlendResult { Entries = kept, LeftOut = leftOut, Hidden = entries.Count - kept.Count - leftOut.Values.Sum(), Total = entries.Count };
     }
 

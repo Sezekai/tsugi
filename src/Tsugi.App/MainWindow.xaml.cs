@@ -73,7 +73,8 @@ public partial class MainWindow : Window
         };
         _indexer.FirstFound += posts => _marks.MarkSeen(Blend.Merge(posts));
         _indexer.Finished += job => Dispatcher.BeginInvoke(() => IndexFinished(job));
-        _indexer.Changed += () => Dispatcher.BeginInvoke(RefreshSideSoon);
+        // progress only redraws the list (counts are read again when a saved tag finishes, see IndexFinished)
+        _indexer.Changed += () => Dispatcher.BeginInvoke(DispatcherPriority.Background, BuildSideSoon);
         // a file finishing only touches what changed (reading every mark again on each file made the window crawl)
         _downloader.ItemChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Background, QueueItemChanged);
         _downloader.ItemDone += (q, p, path) => { try { Remember(new HistoryEntry { Kind = HistoryKind.QueueDownload, Title = System.IO.Path.GetFileName(path), Detail = _db.Queue(q)?.Name ?? "", Key = p.Key, Post = p, Data = path }); } catch { } };
@@ -108,7 +109,7 @@ public partial class MainWindow : Window
         {
             _startCheck = true;
             _startNew = 0;
-            _indexer.CheckAll(_searches, TimeSpan.FromDays(Math.Max(1, _settings.FullRefreshDays)));
+            _indexer.CheckAll(_searches, TimeSpan.FromDays(Math.Max(1, _settings.FullRefreshDays)), TimeSpan.FromHours(Math.Max(1, _settings.CheckEveryHours)));
         }
         if (_db.OwnedDirs().Count > 0) _ownedScan.Start();
         if (_settings.AutoBackup)
@@ -129,7 +130,7 @@ public partial class MainWindow : Window
     private int _startNew;
 
 
-    private readonly DispatcherTimer _indexReload = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly DispatcherTimer _indexReload = new() { Interval = TimeSpan.FromSeconds(10) };
     private readonly HashSet<long> _indexedSince = new();
 
     /// <summary>Reads the marks again in the background, then redraws.</summary>
@@ -164,7 +165,21 @@ public partial class MainWindow : Window
         var done = _indexedSince.ToList(); _indexedSince.Clear();
         _searches = _db.Searches();
         RefreshSideSoon();
-        if (_current is { } c && done.Any(id => c.SearchIds.Contains(id)) && !ViewerOpen) Reload(keepPosition: true);
+        if (_current is not { } c || !done.Any(id => c.SearchIds.Contains(id))) return;
+        // a big view (many saved tags) isn't read again by itself every time one of them finishes: that is what made the window
+        // hang and use gigabytes while hundreds were indexing. It offers "Show new posts" instead.
+        if (c.SearchIds.Count > 20 || _allEntries.Count >= BigView) { c.NewWaiting = true; UpdateNewPostsBtn(); return; }
+        if (!ViewerOpen) Reload(keepPosition: true);
+    }
+
+    private void UpdateNewPostsBtn()
+    {
+        NewPostsBtn.Visibility = _current?.NewWaiting == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnShowNewPosts(object s, RoutedEventArgs e)
+    {
+        if (_current is { } c) { c.NewWaiting = false; UpdateNewPostsBtn(); Reload(keepPosition: true); }
     }
 
     // ---- the rail and the screens ----

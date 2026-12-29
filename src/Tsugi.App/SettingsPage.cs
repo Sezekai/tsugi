@@ -219,7 +219,8 @@ public partial class MainWindow
         var sites = new WrapPanel();
         foreach (var site in Sites.All) { var ss = site; sites.Children.Add(Ui.Check(Sites.Name(site), !_settings.DefaultOff.Contains(site), on => { if (on) _settings.DefaultOff.Remove(ss); else _settings.DefaultOff.Add(ss); _settings.Save(); })); }
         s.Children.Add(sites);
-        s.Children.Add(Ui.Check("When Tsugi opens, check every saved tag for new posts and say how many", _settings.CheckOnStart, on => { _settings.CheckOnStart = on; _settings.Save(); }));
+        s.Children.Add(Ui.Check("When Tsugi opens, check saved tags for new posts (those not checked lately) and say how many", _settings.CheckOnStart, on => { _settings.CheckOnStart = on; _settings.Save(); }));
+        s.Children.Add(SliderRow("Check each saved tag for new posts every", 1, 72, _settings.CheckEveryHours, v => $"{v:0} hours (opening a saved tag checks it at once)", v => { _settings.CheckEveryHours = (int)v; _settings.Save(); }));
         s.Children.Add(SliderRow("Live-only above", 2000, 100000, _settings.LiveOnlyAbove, v => $"{v:N0} posts on one site", v => { _settings.LiveOnlyAbove = (int)(Math.Round(v / 1000) * 1000); _indexer.LiveOnlyAbove = _settings.LiveOnlyAbove; _settings.Save(); }));
         s.Children.Add(SliderRow("Full refresh every", 1, 60, _settings.FullRefreshDays, v => $"{v:0} days (scores and tags change)", v => { _settings.FullRefreshDays = (int)v; _settings.Save(); }));
         s.Children.Add(Ui.Head("The grid and the viewer"));
@@ -317,7 +318,7 @@ public partial class MainWindow
                 if (!Dialog.Ask(this, "Restore this backup?", $"Made {data.Made.ToLocalTime():d MMM yyyy HH:mm}: {data.SavedTags.Count} saved tags, {data.Categories.Count} categories, {data.Queues.Count} queues, {data.Accounts.Sum(a => a.Favourites.Count):N0} favourites. Ones you already have (same name) are kept as they are.", "Restore", false)) return;
                 string msg = _backups.Restore(data);
                 RefreshSearches(); _marks.Refresh();
-                _indexer.CheckAll(_searches, TimeSpan.FromDays(_settings.FullRefreshDays));
+                _indexer.CheckAll(_searches, TimeSpan.FromDays(_settings.FullRefreshDays), null);
                 Toast(msg);
             }
             catch (Exception e) { Toast("That backup couldn't be read: " + e.Message, true); }
@@ -442,7 +443,7 @@ public partial class MainWindow
             Toast("Settings reset. Some take effect the next time Tsugi opens.");
             ShowSettings();
         });
-        R("Forget the index", "Tsugi forgets every saved tag's posts and fetches them again. Saved tags themselves stay.", () => { _db.ForgetIndex(); RefreshSearches(); _indexer.CheckAll(_searches, TimeSpan.FromDays(_settings.FullRefreshDays)); Reload(false, true); Toast("The index is being rebuilt."); });
+        R("Forget the index", "Tsugi forgets every saved tag's posts and fetches them again. Saved tags themselves stay.", () => { _db.ForgetIndex(); RefreshSearches(); _indexer.CheckAll(_searches, TimeSpan.FromDays(_settings.FullRefreshDays), null); Reload(false, true); Toast("The index is being rebuilt."); });
         R("Forget what you've seen", "Every post counts as new again.", () => { _marks.ForgetSeen(); BuildSide(); View.InvalidateVisual(); });
         R("Forget download history", "Tsugi forgets what it downloaded (the files stay). Pictures you have are still found through the folders above.", () => { _db.ForgetDownloads(); _marks.Refresh(); View.InvalidateVisual(); });
         R("Forget the files you have", "Tsugi forgets the files it found in your folders and looks again.", () => { _db.ForgetOwned(); _marks.Refresh(); _ownedScan.Start(); View.InvalidateVisual(); });

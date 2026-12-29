@@ -52,6 +52,41 @@ public partial class MainWindow
     private string _vStripTab = "";
     private readonly Dictionary<string, (string label, List<Post> posts)> _vSets = new();
     private ViewState? _vHereView;
+    /// <summary>The strip hidden with P: stays hidden until P again or the viewer closes.</summary>
+    private bool _vStripOff;
+
+    private void ToggleStrip()
+    {
+        _vStripOff = !_vStripOff;
+        if (_vStripOff) HideStrip();
+        else if (CurPost is { } p && _vSets.Count > 0) { _vStripKey = ""; ShowStripTabs(p); }
+        Toast(_vStripOff ? "Strip hidden (P shows it again)." : _vSets.Count > 0 ? "Strip shown." : "This picture has no pools or parent and children.");
+    }
+
+    /// <summary>Ctrl+← →: the previous or next picture of the set showing in the strip (parent and children, or a pool).</summary>
+    private void StripStep(int by)
+    {
+        if (CurPost is not { } p || !_vSets.TryGetValue(_vStripTab, out var set) || set.posts.Count == 0) { Toast("This picture has no pools or parent and children."); return; }
+        int at = set.posts.FindIndex(x => x.Key == p.Key || VEntry?.Copies.Any(c => c.Key == x.Key) == true);
+        int to = at < 0 ? (by > 0 ? 0 : set.posts.Count - 1) : at + by;
+        if (to < 0 || to >= set.posts.Count) { Toast(by > 0 ? "That's the last one." : "That's the first one."); return; }
+        var target = set.posts[to];
+        // already in this set's view: move within it; otherwise open the set (Back returns)
+        if (_current is { Kind: "set" } cv && cv.Title == set.label && View.Items.ToList().FindIndex(en => en.Copies.Any(c => c.Key == target.Key)) is int i and >= 0) { ShowInViewer(i); return; }
+        OpenPostsInViewer(set.posts, target, set.label);
+    }
+
+    /// <summary>Alt+↑ ↓: the strip's previous or next tab (each pool, and parent and children).</summary>
+    private void StripTabStep(int by)
+    {
+        if (CurPost is not { } p || _vSets.Count < 2) { Toast(_vSets.Count == 1 ? "This picture is in one set only." : "This picture has no pools or parent and children."); return; }
+        var keys = _vSets.Keys.ToList();
+        int i = Math.Max(0, keys.IndexOf(_vStripTab));
+        _vStripTab = keys[(i + by + keys.Count) % keys.Count];
+        if (_vStripOff) { _vStripOff = false; }
+        ShowStripTabs(p);
+        Toast(_vSets[_vStripTab].label);
+    }
     private Grid? _vVideoBar;
     private TextBlock? _vTime, _vCounter;
     private Button? _vPlay;
@@ -150,6 +185,7 @@ public partial class MainWindow
         _vStripSlider = new Slider { Style = Ui.S("VSlider"), Minimum = 0, Maximum = 1, IsMoveToPointEnabled = true, IsDirectionReversed = true, Margin = new Thickness(6, 0, 0, 0), ToolTip = "Move along the set (or use the mouse wheel over the pictures)" };
         DockPanel.SetDock(_vStripSlider, Dock.Right); stripDock.Children.Add(_vStripSlider);
         _vStripRow = new StackPanel { Orientation = Orientation.Vertical };
+        _vStripRow.SizeChanged += (_, e) => { if (e.WidthChanged) FitStripPictures(); };
         _vStripScroll = new ScrollViewer { Content = _vStripRow, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
         bool syncing = false;
         _vStripScroll.ScrollChanged += (_, _) => { syncing = true; _vStripSlider.Maximum = Math.Max(0.0001, _vStripScroll.ScrollableHeight); _vStripSlider.Value = _vStripScroll.VerticalOffset; _vStripSlider.Visibility = _vStripScroll.ScrollableHeight > 1 ? Visibility.Visible : Visibility.Collapsed; syncing = false; };
@@ -213,6 +249,7 @@ public partial class MainWindow
     {
         if (!ViewerOpen) return;
         _vHereView = null;
+        _vStripOff = false;
         _vCts?.Cancel();
         _vVideo?.Stop();
         _vGif?.Clear();
@@ -273,7 +310,10 @@ public partial class MainWindow
         else
         {
             if (_current is not { Kind: "set" } && _vHereView is not null) { _vHereView = null; _vSets.Remove("here"); if (_vSets.Count == 0) HideStrip(); else ShowStripTabs(p); }
-            MarkStrip(p);
+            // the strip stays only while this picture belongs to a set it shows; otherwise it goes (and comes back if this
+            // picture has sets of its own, once they've loaded)
+            if (_vSets.Values.Any(set => set.posts.Any(x => VEntry?.Copies.Any(c => c.Key == x.Key) == true || x.Key == p.Key))) MarkStrip(p);
+            else { _vSets.Clear(); HideStrip(); }
         }
         _ = LoadViewerAsync(e, p, ct);
         // keep loading ahead in live searches
@@ -703,7 +743,7 @@ public partial class MainWindow
 
     private void ShowStripTabs(Post p)
     {
-        if (_vSets.Count == 0) { HideStrip(); return; }
+        if (_vSets.Count == 0 || _vStripOff) { HideStrip(); return; }
         _vStripHost!.Visibility = Visibility.Visible;
         _vStripSplit!.Visibility = Visibility.Visible;
         _vStripColDef!.Width = new GridLength(Math.Clamp(_settings.StripHeight, 120, 600));
@@ -730,8 +770,9 @@ public partial class MainWindow
         string title = set.label;
         foreach (var x in posts)
         {
-            var img = new Image { Stretch = Stretch.Uniform };
-            var frame = new Border { Child = img, Margin = new Thickness(0, 0, 0, 8), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent, Cursor = Cursors.Hand, Tag = x.Key, ToolTip = $"{Sites.Name(x.Site)} #{x.Id}\nClick: open · Middle-click or Ctrl+click: in a new tab", Background = Ui.R("Raised"), MinHeight = 40 };
+            // the picture fills the strip's width at its own shape (very tall ones are trimmed rather than shrunk)
+            var img = new Image { Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top };
+            var frame = new Border { Child = img, Margin = new Thickness(0, 0, 0, 8), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent, Cursor = Cursors.Hand, Tag = x.Key, ToolTip = $"{Sites.Name(x.Site)} #{x.Id}\nClick: open · Middle-click or Ctrl+click: in a new tab", Background = Ui.R("Raised"), ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Stretch };
             var px = x;
             _ = Task.Run(async () =>
             {
@@ -773,9 +814,16 @@ public partial class MainWindow
     private void FitStripPictures()
     {
         if (_vStripRow is null || _vStripHost is null) return;
-        // each picture as wide as the strip (less the slider), at its own height
-        double w = Math.Max(60, (_vStripColDef?.ActualWidth ?? _settings.StripHeight) - 20 - (_vStripSlider?.Visibility == Visibility.Visible ? 26 : 0));
-        foreach (var f in _vStripRow.Children.OfType<Border>()) { f.Width = w; f.MaxHeight = w * 1.6; }
+        // each picture fills the strip's width; its height follows its shape (from the post's size until the picture arrives)
+        double w = _vStripRow.ActualWidth > 20 ? _vStripRow.ActualWidth : Math.Max(60, (_vStripColDef?.ActualWidth ?? _settings.StripHeight) - 20);
+        if (!_vSets.TryGetValue(_vStripTab, out var set)) return;
+        foreach (var f in _vStripRow.Children.OfType<Border>())
+        {
+            var post = set.posts.FirstOrDefault(x => x.Key == f.Tag as string);
+            double aspect = post is { Width: > 0, Height: > 0 } ? (double)post.Height / post.Width : 1.3;
+            double h = Math.Clamp((w - 4) * aspect, 40, (w - 4) * 1.6) + 4;
+            f.Height = h;
+        }
     }
 
     // ---- keys in the viewer ----
@@ -809,6 +857,7 @@ public partial class MainWindow
             case Key.V: if (VEntry is { } e3) _ = Favourite(new() { e3 }); return true;
             case Key.N: _settings.ViewerNotes = !_settings.ViewerNotes; _settings.Save(); DrawNotes(); return true;
             case Key.H: ToggleViewerPanel(); return true;
+            case Key.P when mods == ModifierKeys.None: ToggleStrip(); return true;
         }
         return false;
     }

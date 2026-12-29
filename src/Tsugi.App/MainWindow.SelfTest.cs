@@ -74,6 +74,15 @@ public partial class MainWindow
             OpenPostsInViewer(family, family[3], "Parent and children (8)");
             await Task.Delay(3500); Shot("22-viewer-in-a-set");
             if (_vStripHost?.Visibility != Visibility.Visible) AppLog.Error("Self-test: the strip went away inside a set.");
+            int was = _vIndex; StripStep(1); await Task.Delay(400);
+            if (_vIndex != was + 1) AppLog.Error($"Self-test: Ctrl+→ didn't move along the set ({was} → {_vIndex}).");
+            StripStep(-1); await Task.Delay(300);
+            ToggleStrip(); await Task.Delay(300);
+            if (_vStripHost?.Visibility == Visibility.Visible) AppLog.Error("Self-test: P didn't hide the strip.");
+            ShowInViewer(_vIndex + 1); await Task.Delay(500);
+            if (_vStripHost?.Visibility == Visibility.Visible) AppLog.Error("Self-test: the hidden strip came back on the next picture.");
+            ToggleStrip(); await Task.Delay(300);
+            if (_vStripHost?.Visibility != Visibility.Visible) AppLog.Error("Self-test: P didn't show the strip again.");
             if (_current?.Kind != "set" || !ViewerOpen) AppLog.Error("Self-test: opening a set from the strip didn't show it in the viewer.");
             GoBack(); await Task.Delay(800);
             if (_current != before || !ViewerOpen || _vIndex != gridOffsetIndex) AppLog.Error($"Self-test: Back from a set didn't return to the picture (view {_current?.Title}, viewer {ViewerOpen}, at {_vIndex}).");

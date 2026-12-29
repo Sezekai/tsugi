@@ -211,15 +211,31 @@ public sealed class Indexer
         _db.SaveState(st with { Newest = newest, LastCheck = DateTime.UtcNow });
     }
 
-    /// <summary>Saved tags that are due: never indexed, unfinished, or (weekly) a full refresh.</summary>
-    public void CheckAll(IEnumerable<SavedSearch> searches, TimeSpan fullEvery)
+    /// <summary>
+    /// Queues the saved tags that are due, in this order: never indexed or unfinished (first index); then those not checked for new
+    /// posts for <paramref name="checkEvery"/>, oldest check first; then at most <paramref name="maxFull"/> full refreshes (scores and
+    /// tags change), oldest first, so hundreds of saved tags don't all refresh in the same session.
+    /// </summary>
+    public void CheckAll(IEnumerable<SavedSearch> searches, TimeSpan fullEvery, TimeSpan? checkEvery = null, int maxFull = 25)
     {
         var states = _db.AllStates().GroupBy(s => s.Search).ToDictionary(g => g.Key, g => g.ToList());
-        foreach (var s in searches.Where(x => !x.LiveOnly).OrderByDescending(x => x.Pinned))
+        var now = DateTime.UtcNow;
+        var first = new List<SavedSearch>();
+        var check = new List<(SavedSearch s, DateTime last)>();
+        var full = new List<(SavedSearch s, DateTime last, DateTime lastCheck)>();
+        foreach (var s in searches.Where(x => !x.LiveOnly))
         {
             states.TryGetValue(s.Id, out var st);
-            bool stale = st is not null && st.All(x => x.Complete) && st.Any(x => x.LastFull is null || DateTime.UtcNow - x.LastFull > fullEvery);
-            Enqueue(s.Id, full: stale);
+            if (st is null || st.Count == 0 || st.Any(x => !x.Complete)) { first.Add(s); continue; }
+            var lastFull = st.Min(x => x.LastFull ?? DateTime.MinValue);
+            var lastCheck = st.Min(x => x.LastCheck ?? DateTime.MinValue);
+            if (now - lastFull > fullEvery) full.Add((s, lastFull, lastCheck));
+            else if (checkEvery is null || now - lastCheck > checkEvery) check.Add((s, lastCheck));
         }
+        foreach (var s in first.OrderByDescending(x => x.Pinned)) Enqueue(s.Id);
+        foreach (var (s, _) in check.OrderByDescending(x => x.s.Pinned).ThenBy(x => x.last)) Enqueue(s.Id);
+        foreach (var (s, _, _) in full.OrderBy(x => x.last).Take(maxFull)) Enqueue(s.Id, full: true);
+        // the rest: new posts only (when due), refreshed in a later session
+        foreach (var (s, _, lc) in full.OrderBy(x => x.last).Skip(maxFull)) if (checkEvery is null || now - lc > checkEvery) Enqueue(s.Id);
     }
 }

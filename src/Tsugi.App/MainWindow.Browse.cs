@@ -33,6 +33,8 @@ public sealed class ViewState
 
     // what's loaded, kept while you're elsewhere so Back is instant
     public bool Loaded;
+    /// <summary>Saved tags in this view finished indexing since it was read (a big view waits for "Show new posts").</summary>
+    public bool NewWaiting;
     public List<Entry> All = new();
     public List<Post> Indexed = new();
     public Dictionary<string, List<long>> IndexedFrom = new();
@@ -122,15 +124,25 @@ public partial class MainWindow
     // ---- the saved tags list ----
 
     private readonly DispatcherTimer _sideTimer = new() { Interval = TimeSpan.FromMilliseconds(800) };
+    private DateTime _lastCounts = DateTime.MinValue;
     private Dictionary<long, int> _countCache = new(), _newCache = new();
     private bool _countsRunning;
 
     /// <summary>Recounts posts and new posts per saved tag in the background, then redraws the list.</summary>
+    private readonly DispatcherTimer _sideBuildTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    /// <summary>Redraws the saved-tag list soon (what's indexing), without reading the counts again.</summary>
+    private void BuildSideSoon() { if (!_sideBuildTimer.IsEnabled) { _sideBuildTimer.Tick -= SideBuildTick; _sideBuildTimer.Tick += SideBuildTick; _sideBuildTimer.Start(); } }
+    private void SideBuildTick(object? s, EventArgs e) { _sideBuildTimer.Stop(); BuildSide(); }
+
     private void RefreshSideSoon() { if (!_sideTimer.IsEnabled) { _sideTimer.Tick -= SideTick; _sideTimer.Tick += SideTick; _sideTimer.Start(); } }
     private void SideTick(object? s, EventArgs e)
     {
         _sideTimer.Stop();
         if (_countsRunning) { RefreshSideSoon(); return; }
+        // counting new posts reads the whole index: at most every 20 seconds while indexing runs
+        if (_indexer.Current is not null && DateTime.UtcNow - _lastCounts < TimeSpan.FromSeconds(20)) { _sideTimer.Interval = TimeSpan.FromSeconds(20) - (DateTime.UtcNow - _lastCounts); _sideTimer.Start(); return; }
+        _sideTimer.Interval = TimeSpan.FromMilliseconds(800);
+        _lastCounts = DateTime.UtcNow;
         _countsRunning = true;
         Task.Run(() => (_db.CountsBySearch(), _db.NewCounts())).ContinueWith(t =>
         {
@@ -374,6 +386,7 @@ public partial class MainWindow
     /// <summary>Makes a view the one on screen: its header, its strip and its tiles (at once if it's loaded, else it loads).</summary>
     private void ActivateView(ViewState v)
     {
+        Dispatcher.BeginInvoke(UpdateNewPostsBtn);
         if (_current is { } old && old != v) { old.Cts.Cancel(); old.Cts = new(); }
         _current = v;
         _ticked.Clear(); UpdateTickBar();
@@ -414,8 +427,13 @@ public partial class MainWindow
     {
         var d = s.Clone();
         Open(new ViewState { Kind = "saved", Title = s.Name, Draft = d, SearchIds = new() { s.Id }, Filters = d.Filters.Clone(), Sort = d.Sort.Count > 0 ? d.Sort.ToList() : _settings.DefaultSort.ToList() }, newTab);
-        // never indexed (or unfinished): index now, in front of anything else waiting
-        if (!s.LiveOnly && _db.States(s.Id).Count == 0) _indexer.Enqueue(s.Id, first: true);
+        // never indexed, or not checked for an hour: index or check it now, in front of anything else waiting (opening the app only
+        // checks saved tags every few hours, so this keeps the one you look at up to date)
+        if (!s.LiveOnly)
+        {
+            var st = _db.States(s.Id);
+            if (st.Count == 0 || st.Any(x => !x.Complete || x.LastCheck is null || DateTime.UtcNow - x.LastCheck > TimeSpan.FromHours(1))) _indexer.Enqueue(s.Id, first: true);
+        }
         Remember(new HistoryEntry { Kind = HistoryKind.SavedTag, Title = s.Name, Key = s.Id.ToString(), Detail = string.Join(" · ", s.Queries.Where(kv => kv.Value.Count > 0).Select(kv => $"{Sites.Name(kv.Key)}: {string.Join(" | ", kv.Value)}")) });
     }
 
@@ -507,12 +525,18 @@ public partial class MainWindow
         bool useIndex = v.Draft is null || (v.Draft.Id > 0 && !DraftDiffers(v.Draft) && !v.Draft.LiveOnly);
         var ids = useIndex ? v.SearchIds.Where(id => _searches.FirstOrDefault(x => x.Id == id) is { LiveOnly: false }).ToList() : new List<long>();
         int gen = ++_loadGen;
+        v.NewWaiting = false; UpdateNewPostsBtn();
         _readingIndex = ids.Count > 0;
         if (ids.Count > 0 && (rebuild || _allEntries.Count == 0)) { Loading.Visibility = Visibility.Visible; LoadingText.Text = "Reading the index…"; }
         Task.Run(() =>
         {
-            var (p, f, added) = ids.Count > 0 ? _db.LoadSearches(ids) : (new List<Post>(), new Dictionary<string, List<long>>(), new Dictionary<string, long>());
-            return (p, f, added);
+            // one read of the index at a time: a read that's been overtaken by a newer one is skipped before it starts
+            lock (_indexReadLock)
+            {
+                if (gen != _loadGen) return (new List<Post>(), new Dictionary<string, List<long>>(), new Dictionary<string, long>());
+                var (p, f, added) = ids.Count > 0 ? _db.LoadSearches(ids) : (new List<Post>(), new Dictionary<string, List<long>>(), new Dictionary<string, long>());
+                return (p, f, added);
+            }
         }).ContinueWith(t =>
         {
             if (gen != _loadGen || _current != v) return;
@@ -526,6 +550,7 @@ public partial class MainWindow
     }
 
     private int _loadGen;
+    private readonly object _indexReadLock = new();
     private bool _readingIndex;
 
     /// <summary>Indexed posts plus whatever the live searches have loaded, blended (used when live results arrive).</summary>
