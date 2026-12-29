@@ -184,6 +184,8 @@ public sealed class Downloader
             }
             try { p = await _sites[p.Site].ForSavingAsync(p, ct); } catch (OperationCanceledException) { throw; } catch { }
             string name = FileNames.WebName(p);
+            // a set downloaded in order: numbered so the files sort in the set's order
+            if (item.Seq > 0) name = item.Seq.ToString().PadLeft(item.SeqWidth, '0') + " " + name;
             af.Name = name;
             string path = FileNames.Free(folder, name);
             await DownloadFileAsync(p, path, af, ct);

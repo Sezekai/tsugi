@@ -20,9 +20,14 @@ public sealed class Place
     public int Selected = -1;
     /// <summary>The viewer's picture (index into the view), or -1 when the viewer isn't open here.</summary>
     public int Viewer = -1;
+    /// <summary>The viewer's and the chosen picture's posts, and how many tiles there were: the place is found again by its
+    /// picture, not just its number, since a view may come back with fewer tiles loaded at first.</summary>
+    public string? ViewerKey, SelectedKey;
+    public int Count;
+    public DateTime RestoreFrom;
 
     public string Title => Screen != "Browse" ? Screen : View is null ? "Browse" : View.TabTitle;
-    public Place Copy() => new() { Screen = Screen, View = View, Offset = Offset, Selected = Selected, Viewer = Viewer };
+    public Place Copy() => new() { Screen = Screen, View = View, Offset = Offset, Selected = Selected, Viewer = Viewer, ViewerKey = ViewerKey, SelectedKey = SelectedKey, Count = Count };
 }
 
 /// <summary>A tab: where it is, and where Back and Forward go.</summary>
@@ -87,6 +92,9 @@ public partial class MainWindow
         h.Offset = View.Offset;
         h.Selected = View.SelectedIndex;
         h.Viewer = ViewerOpen ? _vIndex : -1;
+        h.ViewerKey = ViewerOpen && _vIndex >= 0 && _vIndex < View.Items.Count ? View.Items[_vIndex].Key : null;
+        h.SelectedKey = View.SelectedIndex >= 0 && View.SelectedIndex < View.Items.Count ? View.Items[View.SelectedIndex].Key : null;
+        h.Count = View.Items.Count;
     }
 
     private Place? _restoring;
@@ -107,6 +115,7 @@ public partial class MainWindow
             if (p.View != _current) ActivateView(p.View);
             // the scroll position and choice come back once the view's tiles are there
             _restoring = p;
+            p.RestoreFrom = DateTime.UtcNow;
             if (p.Viewer < 0) { CloseViewerHere(); View.Focus(); }
             RestorePosition(revealSelected);
         }
@@ -131,11 +140,18 @@ public partial class MainWindow
     private void RestorePosition(bool revealSelected = false)
     {
         var p = _restoring;
-        if (p is null || p.View != _current || View.Items.Count == 0) return;
+        if (p is null || p.View != _current || _shownFor != _current || View.Items.Count == 0) return;
+        int IndexOf(string? key) { if (key is null) return -1; for (int i = 0; i < View.Items.Count; i++) if (View.Items[i].Key == key) return i; return -1; }
+        int vi = IndexOf(p.ViewerKey), si = IndexOf(p.SelectedKey);
+        // the view isn't all back yet (it comes back in steps): wait for the picture, for up to 8 seconds
+        bool waiting = (p.ViewerKey is not null && vi < 0 || p.SelectedKey is not null && si < 0) && View.Items.Count < p.Count;
+        if (waiting && DateTime.UtcNow - p.RestoreFrom < TimeSpan.FromSeconds(8)) { if (ViewerOpen) CloseViewerHere(); _ = LoadMoreAsync(); return; }
         _restoring = null;
+        if (vi < 0 && p.Viewer >= 0) vi = Math.Min(p.Viewer, View.Items.Count - 1);
+        if (si < 0 && p.Selected >= 0 && p.Selected < View.Items.Count) si = p.Selected;
         View.Offset = p.Offset;
-        if (p.Selected >= 0 && p.Selected < View.Items.Count) { View.SelectedIndex = p.Selected; if (revealSelected) View.Reveal(p.Selected); }
-        if (p.Viewer >= 0) OpenViewerHere(Math.Min(p.Viewer, View.Items.Count - 1));
+        if (si >= 0) { View.SelectedIndex = si; if (revealSelected) View.Reveal(si); }
+        if (vi >= 0) { OpenViewerHere(vi); View.Reveal(vi); }
     }
 
     private void UpdateNavButtons()

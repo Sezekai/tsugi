@@ -41,7 +41,7 @@ public partial class MainWindow
     private StackPanel? _vPanel;
     private Border? _vPanelHost;
     private Border? _vStripHost;
-    private WrapPanel? _vStripTabs;
+    private StackPanel? _vStripTabs;
     private StackPanel? _vStripRow;
     private ScrollViewer? _vStripScroll;
     private Slider? _vStripSlider;
@@ -180,7 +180,7 @@ public partial class MainWindow
         Grid.SetColumn(_vStripSplit, 1); Grid.SetRow(_vStripSplit, 1); Grid.SetRowSpan(_vStripSplit, 2);
         g.Children.Add(_vStripSplit);
         var stripDock = new DockPanel();
-        _vStripTabs = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+        _vStripTabs = new StackPanel { Margin = new Thickness(0, 0, 0, 2) };
         DockPanel.SetDock(_vStripTabs, Dock.Top); stripDock.Children.Add(_vStripTabs);
         _vStripSlider = new Slider { Style = Ui.S("VSlider"), Minimum = 0, Maximum = 1, IsMoveToPointEnabled = true, IsDirectionReversed = true, Margin = new Thickness(6, 0, 0, 0), ToolTip = "Move along the set (or use the mouse wheel over the pictures)" };
         DockPanel.SetDock(_vStripSlider, Dock.Right); stripDock.Children.Add(_vStripSlider);
@@ -749,14 +749,53 @@ public partial class MainWindow
         _vStripColDef!.Width = new GridLength(Math.Clamp(_settings.StripHeight, 120, 600));
         if (!_vSets.ContainsKey(_vStripTab)) _vStripTab = _vSets.Keys.First();
         _vStripTabs!.Children.Clear();
+        // one set to a line, its whole name shown (wrapping if it's long)
+        double textW = Math.Max(80, (_vStripColDef.Width.Value) - 30);
         foreach (var (k, (label, _)) in _vSets)
         {
-            var rb = new RadioButton { Content = label, Style = Ui.S("Tab"), GroupName = "vstrip", IsChecked = k == _vStripTab, Margin = new Thickness(0, 0, 14, 4), Height = 26 };
+            var rb = new RadioButton { Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, MaxWidth = textW }, Style = Ui.S("Tab"), GroupName = "vstrip", IsChecked = k == _vStripTab, Margin = new Thickness(0, 0, 0, 6), HorizontalAlignment = HorizontalAlignment.Left, ToolTip = label };
             string kk = k;
             rb.Checked += (_, _) => { _vStripTab = kk; FillStrip(p); };
             _vStripTabs.Children.Add(rb);
         }
+        var dl = new Button { Style = Ui.S("Link"), Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8),
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { new TextBlock { Text = "\uE896", FontFamily = Ui.Icons, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 7, 0) }, new TextBlock { Text = "Download this set…", FontSize = 12.5 } } }, ToolTip = "Download the set showing here, in its order (numbered 001, 002… so the files sort that way)" };
+        dl.Click += (_, _) => DownloadSetMenu(dl);
+        _vStripTabs.Children.Add(dl);
         FillStrip(p);
+    }
+
+    /// <summary>The set's name for its queue: the pool's own name, or "Danbooru 123 parent and children".</summary>
+    private string SetQueueName(string tab, string label)
+    {
+        string n = System.Text.RegularExpressions.Regex.Replace(label, @"\s*\(\d[\d,]*\)\s*$", "");
+        if (n.StartsWith("Pool: ")) return n[6..].Trim();
+        var first = _vSets.TryGetValue(tab, out var set) && set.posts.Count > 0 ? set.posts[0] : CurPost;
+        return first is null ? n : $"{Sites.Name(first.Site)} {first.Id} {n.ToLowerInvariant()}";
+    }
+
+    /// <summary>Download now, or add to the queue named after the set; either way in the set's order, numbered.</summary>
+    private void DownloadSetMenu(FrameworkElement anchor)
+    {
+        if (!_vSets.TryGetValue(_vStripTab, out var set) || set.posts.Count == 0) return;
+        string qname = SetQueueName(_vStripTab, set.label);
+        var posts = set.posts.ToList();
+        var menu = new ContextMenu();
+        void Add(string head, Action a) { var mi = new MenuItem { Header = head }; mi.Click += (_, _) => a(); menu.Items.Add(mi); }
+        Add($"Download all {posts.Count:N0} now, in order", () => QueueSet(qname, posts, start: true));
+        Add($"Add to the queue “{qname}” (download later)", () => QueueSet(qname, posts, start: false));
+        menu.PlacementTarget = anchor; menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom; menu.IsOpen = true;
+    }
+
+    private void QueueSet(string qname, List<Post> posts, bool start)
+    {
+        long id = _db.QueueNamed(qname);
+        int added = _db.AddToQueue(id, posts, numbered: true);
+        if (start) { _downloader.Parallel = _settings.ParallelDownloads; _downloader.Start(new[] { id }); }
+        if (_settings.FavouriteOnSave && !_settings.NoFavouriteQueues.Contains(id)) FavouriteQuietly(posts);
+        Remember(new HistoryEntry { Kind = HistoryKind.Queued, Title = $"{added:N0} added to {qname}", Detail = qname, Key = "q" + id + ":" + DateTime.UtcNow.Ticks });
+        RefreshQueuesSoon();
+        Toast(added == 0 ? $"They're all in “{qname}” already." : start ? $"Downloading {added:N0} into “{qname}”, in order (001, 002…). Progress is in the bar at the bottom." : $"Added {added:N0} to “{qname}”, in order. Download it from Queues.");
     }
 
     private void FillStrip(Post p)
@@ -816,6 +855,8 @@ public partial class MainWindow
         if (_vStripRow is null || _vStripHost is null) return;
         // each picture fills the strip's width; its height follows its shape (from the post's size until the picture arrives)
         double w = _vStripRow.ActualWidth > 20 ? _vStripRow.ActualWidth : Math.Max(60, (_vStripColDef?.ActualWidth ?? _settings.StripHeight) - 20);
+        if (_vStripTabs is not null && _vStripColDef is not null)
+            foreach (var rb in _vStripTabs.Children.OfType<RadioButton>()) if (rb.Content is TextBlock tb) tb.MaxWidth = Math.Max(80, _vStripColDef.ActualWidth - 30);
         if (!_vSets.TryGetValue(_vStripTab, out var set)) return;
         foreach (var f in _vStripRow.Children.OfType<Border>())
         {

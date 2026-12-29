@@ -586,9 +586,14 @@ public partial class MainWindow
         Task.Run(Work).ContinueWith(t => { if (gen == _applyGen && _current == v && t.Exception is null) ShowApplied(v, t.Result, keepPosition); }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
+    /// <summary>The view whose tiles the grid is showing (until a newly opened view's tiles are ready, the grid still shows the
+    /// last one's, and a place mustn't be restored onto those).</summary>
+    private ViewState? _shownFor;
+
     private void ShowApplied(ViewState v, BlendResult res, bool keepPosition)
     {
         _shown = res;
+        _shownFor = v;
         View.ListSortKey = v.Sort.FirstOrDefault()?.Key; View.ListSortDesc = v.Sort.FirstOrDefault()?.Descending ?? true;
         View.SetItems(res.Entries, keepPosition);
         View.AnyTicked = _ticked.Count > 0;

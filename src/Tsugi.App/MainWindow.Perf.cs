@@ -90,6 +90,18 @@ public partial class MainWindow
         await Timed("Open a collection", () => OpenCategory(_categories[3]), 600);
         await Task.Delay(1500);
         for (int k = 0; k < 3; k++) await Timed("Scroll the grid one step", () => { View.Offset += 400; }, 60);
+        // Back from a set opened far down a long view returns to the same picture (not one nearer the top)
+        {
+            int far = Math.Min(View.Items.Count - 10, 3000);
+            OpenViewer(far); await Task.Delay(1200);
+            _vCts?.Cancel();
+            var fam = View.Items.Skip(far).Take(5).Select(x => x.Best).ToList();
+            BuildStrip(fam[0], new(), fam, CancellationToken.None); await Task.Delay(300);
+            StripStep(1); await Task.Delay(1500);
+            GoBack(); await Task.Delay(2500);
+            if (!ViewerOpen || _vIndex != far) AppLog.Error($"Self-test: Back from a set far down the view went to picture {_vIndex} instead of {far}.");
+            CloseViewer(); await Task.Delay(500);
+        }
         await Timed("Hover card", () => ShowHoverCard(View.Items[1], View.RectOf(1)), 80);
         await Timed("Hide hover card", HideHover, 40);
         await Timed("Right-click menu", () => OnTileContext(0, new Point(20, 20)), 120);

@@ -49,6 +49,9 @@ public sealed class QueueItem
     public string Note { get; set; } = "";       // why it failed or was skipped
     public string Path { get; set; } = "";
     public DateTime Added { get; set; }
+    /// <summary>Its place in a set downloaded in order (its file name starts with the number), or 0.</summary>
+    public int Seq { get; set; }
+    public int SeqWidth { get; set; } = 3;
 }
 
 /// <summary>
@@ -104,6 +107,8 @@ CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTE
 CREATE INDEX IF NOT EXISTS history_at ON history(at);
 CREATE INDEX IF NOT EXISTS history_key ON history(kind, key);
 ");
+        // 1.2.2: a number for each queue item, for sets downloaded in order (001 …, 002 …)
+        if (Scalar("SELECT COUNT(*) FROM pragma_table_info('queue_items') WHERE name='seq'", 0L) == 0) Exec("ALTER TABLE queue_items ADD COLUMN seq INTEGER DEFAULT 0");
     }
 
     public void Dispose() { lock (_write) SqliteConnection.ClearAllPools(); }
@@ -451,19 +456,20 @@ CREATE INDEX IF NOT EXISTS history_key ON history(kind, key);
     public void DeleteQueue(long id) { Exec("DELETE FROM queues WHERE id=$i", ("$i", id)); Exec("DELETE FROM queue_items WHERE queue=$i", ("$i", id)); }
 
     /// <summary>Adds posts to a queue. Returns how many were new to it (posts already there are skipped).</summary>
-    public int AddToQueue(long queue, IEnumerable<Post> posts)
+    public int AddToQueue(long queue, IEnumerable<Post> posts, bool numbered = false)
     {
         int added = 0;
         long now = DateTime.UtcNow.Ticks;
         Batch((c, tx) =>
         {
             using var cmd = c.CreateCommand(); cmd.Transaction = tx;
-            cmd.CommandText = "INSERT OR IGNORE INTO queue_items(queue, key, json, state, note, path, added) VALUES($q, $k, $j, 0, '', '', $a)";
+            cmd.CommandText = "INSERT OR IGNORE INTO queue_items(queue, key, json, state, note, path, added, seq) VALUES($q, $k, $j, 0, '', '', $a, $n)";
             var q = cmd.Parameters.Add("$q", SqliteType.Integer); var k = cmd.Parameters.Add("$k", SqliteType.Text);
-            var j = cmd.Parameters.Add("$j", SqliteType.Text); var a = cmd.Parameters.Add("$a", SqliteType.Integer);
+            var j = cmd.Parameters.Add("$j", SqliteType.Text); var a = cmd.Parameters.Add("$a", SqliteType.Integer); var n = cmd.Parameters.Add("$n", SqliteType.Integer);
+            int seq = 0;
             foreach (var p in posts)
             {
-                q.Value = queue; k.Value = p.Key; j.Value = JsonSerializer.Serialize(p, Json); a.Value = now++;
+                q.Value = queue; k.Value = p.Key; j.Value = JsonSerializer.Serialize(p, Json); a.Value = now++; n.Value = numbered ? ++seq : 0;
                 added += cmd.ExecuteNonQuery();
             }
         });
@@ -626,11 +632,23 @@ CREATE INDEX IF NOT EXISTS history_key ON history(kind, key);
 
     // ---- the downloader's next items (only the ones waiting, oldest first) ----
 
-    public List<QueueItem> NextQueued(long queue, int limit) => Rows("SELECT queue, key, json, state, note, path, added FROM queue_items WHERE queue=$q AND state=0 ORDER BY added LIMIT $l", r => new QueueItem
+    public List<QueueItem> NextQueued(long queue, int limit)
     {
-        Queue = r.GetInt64(0), Key = r.GetString(1), Post = JsonSerializer.Deserialize<Post>(r.GetString(2), Json) ?? new Post(), State = (ItemState)r.GetInt32(3),
-        Note = r.IsDBNull(4) ? "" : r.GetString(4), Path = r.IsDBNull(5) ? "" : r.GetString(5), Added = FromTicks(r.GetInt64(6)) ?? DateTime.UtcNow,
-    }, ("$q", queue), ("$l", limit));
+        long most = Scalar("SELECT IFNULL(MAX(seq),0) FROM queue_items WHERE queue=$q", 0L, ("$q", queue));
+        return Rows("SELECT queue, key, json, state, note, path, added, IFNULL(seq,0) FROM queue_items WHERE queue=$q AND state=0 ORDER BY added LIMIT $l", r => new QueueItem
+        {
+            Queue = r.GetInt64(0), Key = r.GetString(1), Post = JsonSerializer.Deserialize<Post>(r.GetString(2), Json) ?? new Post(), State = (ItemState)r.GetInt32(3),
+            Note = r.IsDBNull(4) ? "" : r.GetString(4), Path = r.IsDBNull(5) ? "" : r.GetString(5), Added = FromTicks(r.GetInt64(6)) ?? DateTime.UtcNow,
+            Seq = (int)r.GetInt64(7), SeqWidth = Math.Max(3, most.ToString().Length),
+        }, ("$q", queue), ("$l", limit));
+    }
+
+    /// <summary>A queue by its name (any case), or a new one with that name.</summary>
+    public long QueueNamed(string name)
+    {
+        var have = Rows("SELECT id FROM queues WHERE lower(name)=lower($n)", r => r.GetInt64(0), ("$n", name.Trim())).FirstOrDefault();
+        return have > 0 ? have : AddQueue(name.Trim(), "");
+    }
 
     public QueueInfo? Queue(long id) => Rows("SELECT id, name, folder, pinned, created FROM queues WHERE id=$i", r => new QueueInfo
     {

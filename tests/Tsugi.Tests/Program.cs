@@ -223,6 +223,12 @@ Post dan;
         long q = db.AddQueue("Test", "");
         Check(db.AddToQueue(q, new[] { dan }) == 1 && db.AddToQueue(q, new[] { dan }) == 0, "queue skips posts already in it");
         Check(db.Queues().Single().Count == 1, "queue count");
+        long pq = db.QueueNamed("My Pool");
+        Check(db.QueueNamed("my pool") == pq, "a queue found by its name");
+        var dan2 = new Post { Site = Site.Gelbooru, Id = 77, Md5 = new string((char)0x61, 32), FileUrl = "https://example.invalid/a.jpg" };
+        db.AddToQueue(pq, new[] { dan, dan2 }, numbered: true);
+        var nq = db.NextQueued(pq, 10);
+        Check(nq.Count == 2 && nq[0].Seq == 1 && nq[1].Seq == 2 && nq[0].SeqWidth == 3, "a set queued in order is numbered");
         db.SaveOwned(new[] { ("E:\\a\\x.jpg", 1L, 1L, dan.Md5, (Site?)null, 0L) });
         Check(db.Owned().byMd5.ContainsKey(dan.Md5), "files you already have");
     }
