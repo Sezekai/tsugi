@@ -85,23 +85,9 @@ public partial class MainWindow
 
     private void UpdatePills()
     {
-        var want = new List<(string key, string label, JobProgress job)>();
-        if (_downloader.Running && _downloader.Progress is { } d) want.Add(("download", "Downloading", d));
-        if (_indexer.Current?.Progress is { Finished: false } i) want.Add(("index", _indexer.Waiting > 0 ? $"Indexing ({_indexer.Waiting + 1})" : "Indexing", i));
-        if (_ownedScan.Running && _ownedScan.Progress is { } o) want.Add(("owned", "Finding your files", o));
-        if (_updateJob is { Finished: false } u) want.Add(("update", "Updating", u));
-        while (Pills.Children.Count > want.Count) Pills.Children.RemoveAt(Pills.Children.Count - 1);
-        for (int k = 0; k < want.Count; k++)
-        {
-            var (key, label, job) = want[k];
-            if (k >= Pills.Children.Count) Pills.Children.Add(MakePill());
-            var pill = (Border)Pills.Children[k];
-            var sp = (StackPanel)pill.Child;
-            ((TextBlock)sp.Children[1]).Text = job.SizeKnown ? $"{label} {job.Done:N0}/{job.Total:N0}" : label;
-            var bar = (ProgressBar)sp.Children[2]; bar.IsIndeterminate = !job.SizeKnown; bar.Value = job.Fraction;
-            ((TextBlock)sp.Children[3]).Text = job.SizeKnown ? $"{job.Fraction * 100:0}%" : "";
-            pill.Tag = key;
-        }
+        // progress shows in the status bar at the bottom only; the top keeps just the queues' waiting count
+        if (Pills.Children.Count > 0) Pills.Children.Clear();
+        Pills.Visibility = Visibility.Collapsed;
         if (++_pillTicks % 10 == 1 && !_pillCounting)
         {
             _pillCounting = true;
@@ -146,7 +132,6 @@ public partial class MainWindow
         var card = new Border
         {
             Child = row, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 9, 14, 9), Margin = new Thickness(0, 8, 0, 0),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Opacity = 0.45 },
         };
         Toasts.Children.Add(card);
         while (Toasts.Children.Count > 4) Toasts.Children.RemoveAt(0);

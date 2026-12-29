@@ -38,10 +38,18 @@ public partial class App : Application
         if (e.Args.Contains("--selftest-update")) { ShutdownMode = ShutdownMode.OnExplicitShutdown; _ = RunUpdateSelftest(); return; }
         if (!SelfTest && !TakeInstance()) { Shutdown(); return; }
         try { Looks.Apply(Looks.Load().Current); } catch (Exception ex) { AppLog.Warn("The look couldn't be used, so the default is: " + ex.Message); }
+        Watchdog.Start(Dispatcher);
         var w = new MainWindow();
         MainWindow = w;
         if (SelfTest) w.ContentRendered += async (_, _) => { int code = await w.RunSelfTest(); ShutdownMode = ShutdownMode.OnExplicitShutdown; Shutdown(code); };
         w.Show();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        AppLog.Info("Slow spots this run: " + Watchdog.Summary().Replace("\n", "; "));
+        AppLog.FlushNow();
+        base.OnExit(e);
     }
 
     public static string Version => typeof(App).Assembly.GetName().Version is { } v ? $"v{v.Major}.{v.Minor}.{v.Build}" : "v0";

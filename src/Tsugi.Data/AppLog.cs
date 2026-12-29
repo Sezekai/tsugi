@@ -40,9 +40,36 @@ public static class AppLog
         var line = new Line(DateTime.Now, level, text);
         _lines.Enqueue(line);
         while (_lines.Count > 5000 && _lines.TryDequeue(out _)) { }
-        if (_file is not null)
-            lock (_fileLock) { try { File.AppendAllText(_file, line + Environment.NewLine, Encoding.UTF8); } catch { } }
+        if (_file is not null) { _pending.Enqueue(line); EnsureWriter(); }
         Added?.Invoke(line);
+    }
+
+    // lines reach the file from a background writer, so logging never makes the window wait on the disk
+    private static readonly ConcurrentQueue<Line> _pending = new();
+    private static int _writing;
+    private static void EnsureWriter()
+    {
+        if (Interlocked.Exchange(ref _writing, 1) == 1) return;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            while (true)
+            {
+                Thread.Sleep(150);
+                var sb = new StringBuilder();
+                while (_pending.TryDequeue(out var l)) sb.Append(l).Append(Environment.NewLine);
+                if (sb.Length > 0 && _file is not null) lock (_fileLock) { try { File.AppendAllText(_file, sb.ToString(), Encoding.UTF8); } catch { } }
+                Volatile.Write(ref _writing, 0);
+                if (_pending.IsEmpty || Interlocked.Exchange(ref _writing, 1) == 1) return;
+            }
+        });
+    }
+
+    /// <summary>Writes out anything still waiting (on exit).</summary>
+    public static void FlushNow()
+    {
+        var sb = new StringBuilder();
+        while (_pending.TryDequeue(out var l)) sb.Append(l).Append(Environment.NewLine);
+        if (sb.Length > 0 && _file is not null) lock (_fileLock) { try { File.AppendAllText(_file, sb.ToString(), Encoding.UTF8); } catch { } }
     }
 
     public static void Clear() { while (_lines.TryDequeue(out _)) { } }

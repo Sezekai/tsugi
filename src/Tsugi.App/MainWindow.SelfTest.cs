@@ -45,7 +45,7 @@ public partial class MainWindow
 
             ShowHoverCard(View.Items[0], View.RectOf(0));
             await Task.Delay(600);
-            if (_hoverPop?.Child is FrameworkElement card) Shot("07-hover-card", card);
+            if (_hoverCard is { } card) Shot("07-hover-card", card);
             HideHover();
 
             // the right-click menu and the filter and sort pop-outs
@@ -102,6 +102,8 @@ public partial class MainWindow
             ShowScreen("Settings"); await Task.Delay(2000); Shot("13-settings");
             ShowScreen("Look"); await Task.Delay(1500); Shot("14-look");
             ShowScreen("History"); await Task.Delay(1500); Shot("18-history");
+            ShowScreen("Manage"); _mgTags.Add(_searches.First().Id); FillManage(); await Task.Delay(1200); Shot("24-manage");
+            _mgTags.Clear();
             ShowScreen("Browse");
             ToggleKeys(); await Task.Delay(600); Shot("15-keys"); ToggleKeys();
             // every built-in theme, on a saved tag

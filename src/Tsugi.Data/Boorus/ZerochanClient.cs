@@ -218,12 +218,25 @@ public sealed class ZerochanClient : SiteClient
         return null;
     }
 
+    // Zerochan's Favourite button switches: it answers 1 when it added the favourite, anything else when it took it away
+    private async Task<bool> ToggleFavAsync(long id, CancellationToken ct)
+    {
+        if (!CanFavourite) throw new SiteException(Site, "Sign in to Zerochan's website in Settings → Accounts to change favourites there.", needsSignIn: true);
+        await Net.Gates[Site].WaitAsync(ct);
+        var (status, body, _) = await Net.WebAsync($"{Base}/fav", new Dictionary<string, string> { ["id"] = id.ToString(), ["ajax"] = "1", ["inline"] = "1" }, Me.Cookie, Agent, ct);
+        if (status is 401 or 403 || body.Contains("name=\"password\"") || body.Contains("/register")) throw new SiteException(Site, "Zerochan says you're not signed in: sign in again in Settings → Accounts.", needsSignIn: true);
+        if (status is < 200 or >= 400) throw new SiteException(Site, $"Zerochan didn't change the favourite ({status}).", rateLimited: status == 429);
+        return body.Trim() == "1";
+    }
+
     public override async Task FavouriteAsync(long id, CancellationToken ct)
     {
-        if (!CanFavourite) throw new SiteException(Site, "Sign in to Zerochan's website in Settings → Accounts to favourite there.", needsSignIn: true);
-        await Net.Gates[Site].WaitAsync(ct);
-        var (status, body, _) = await Net.WebAsync($"{Base}/fav", new Dictionary<string, string> { ["id"] = id.ToString(), ["ajax"] = "1" }, Me.Cookie, Agent, ct);
-        if (status is 401 or 403 || body.Contains("name=\"password\"")) throw new SiteException(Site, "Zerochan says you're not signed in: sign in again in Settings → Accounts.", needsSignIn: true);
-        if (status is < 200 or >= 400) throw new SiteException(Site, $"Zerochan didn't take the favourite ({status}).", rateLimited: status == 429);
+        // already a favourite: the button took it away, so press it again
+        if (!await ToggleFavAsync(id, ct)) await ToggleFavAsync(id, ct);
+    }
+
+    public override async Task UnfavouriteAsync(long id, CancellationToken ct)
+    {
+        if (await ToggleFavAsync(id, ct)) await ToggleFavAsync(id, ct);
     }
 }

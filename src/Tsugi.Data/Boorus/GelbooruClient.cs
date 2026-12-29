@@ -176,6 +176,14 @@ public sealed class GelbooruClient : SiteClient
         return null;
     }
 
+    public override async Task UnfavouriteAsync(long id, CancellationToken ct)
+    {
+        if (!CanFavourite) throw new SiteException(Site, "Sign in to Gelbooru's website in Settings → Accounts to change favourites there.", needsSignIn: true);
+        await Net.Gates[Site].WaitAsync(ct);
+        var (status, _, _) = await Net.WebAsync($"https://gelbooru.com/index.php?page=favorites&s=delete&id={id}", null, Me.Cookie, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Tsugi", ct);
+        if (status is not (200 or 301 or 302)) throw new SiteException(Site, $"Gelbooru didn't remove the favourite ({status}).", rateLimited: status == 429);
+    }
+
     public override async Task FavouriteAsync(long id, CancellationToken ct)
     {
         if (!CanFavourite) throw new SiteException(Site, "Sign in to Gelbooru's website in Settings → Accounts to favourite there.", needsSignIn: true);

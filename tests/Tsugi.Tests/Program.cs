@@ -106,6 +106,22 @@ Post dan;
     using var bj = JsonDocument.Parse("""{"version":1,"exportVersion":"4.3.2","data":[{"name":"10_4_(10f0ur)","labels":null,"queryType":"null"},{"name":"a b","labels":["Fav"],"queryType":"null"}]}""");
     var bo = Importers.Boorusama(bj.RootElement);
     Check(bo.Searches.Count == 2 && bo.Searches[0].Tags[0] == "10_4_(10f0ur)" && bo.Searches[1].Tags.Count == 2 && bo.Searches[1].Labels[0] == "Fav", "Boorusama backup");
+    {
+        // Boorusama 4.7: a .zip of several files, favourite tags with a "tags" list, a site for site-only ones, and collections
+        var zp = Path.Combine(Path.GetTempPath(), "tsugi-test-boorusama.zip");
+        File.Delete(zp);
+        using (var z = System.IO.Compression.ZipFile.Open(zp, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            void Put(string name, string text) { using var w = new StreamWriter(z.CreateEntry(name).Open()); w.Write(text); }
+            Put("manifest.json", """{"version":1,"sourceFiles":{"favorite_tags":"boorusama_favorite_tags_x.json"}}""");
+            Put("boorusama_favorite_tags_x.json", """{"version":3,"exportVersion":"4.7.0","data":[{"scope":"site","name":"incase","labels":[],"tags":["incase"],"siteUrl":"danbooru.donmai.us","booruTypeName":"danbooru","collections":["Artists"]},{"scope":"everywhere","name":"two tags","labels":["Fav"],"tags":["a_b","c"],"siteUrl":"","booruTypeName":"","collections":[]},{"scope":"site","name":"g","tags":["g_tag"],"siteUrl":"gelbooru.com","booruTypeName":"gelbooru","collections":[]}]}""");
+            Put("boorusama_settings_x.json", "{}");
+        }
+        var bz = Importers.FromFile(zp);
+        Check(bz.Searches.Count == 3 && bz.Searches[0].Tags[0] == "incase" && bz.Searches[0].Labels.Contains("Artists"), "Boorusama .zip backup: " + bz.Searches.Count);
+        Check(bz.Searches[1].Tags.Count == 2 && bz.Searches[1].Labels[0] == "Fav" && bz.Searches[2].Site == Site.Gelbooru, "Boorusama .zip: tag lists, labels and sites");
+        File.Delete(zp);
+    }
 
     using var fj = JsonDocument.Parse("""{"type":"text/x-moz-place-container","title":"","children":[{"type":"text/x-moz-place-container","title":"Artists","children":[{"type":"text/x-moz-place","title":"x","uri":"https://danbooru.donmai.us/posts?tags=momi"}]}]}""");
     var ff = Importers.FirefoxJson(fj.RootElement);

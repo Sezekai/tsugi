@@ -108,7 +108,7 @@ public partial class MainWindow
         await Timed("Switch back", () => SwitchTab(_tabs[0]), 250);
         await Timed("Back", GoBack, 250);
         await Timed("Forward", GoForward, 250);
-        foreach (var screen in new[] { "Queues", "History", "Settings", "Look", "Import", "Browse" })
+        foreach (var screen in new[] { "Queues", "History", "Manage", "Settings", "Look", "Import", "Browse" })
         {
             await Timed("Screen: " + screen, () => ShowScreen(screen), 300);
             await Task.Delay(400);
@@ -121,6 +121,7 @@ public partial class MainWindow
             _perf.AppendLine($"{(bad ? "SLOW" : "ok  ")}  {ms,8:0.0} ms  (limit {limit:0})  {what}");
         }
         _perf.Insert(0, $"Tsugi timing pass: {over} of {_perfRows.Count} over their limit (CI runs without a graphics card, so drawing is slower than on a PC).\n");
+        _perf.AppendLine().AppendLine("Window work over " + Watchdog.LimitMs + " ms during the whole self-test:").AppendLine(Watchdog.Summary());
         AppLog.Info(_perf.ToString());
         if (App.ShotsDir is { } dir) { Directory.CreateDirectory(dir); File.WriteAllText(Path.Combine(dir, "perf.txt"), _perf.ToString()); }
     }

@@ -80,6 +80,7 @@ public partial class MainWindow
         View.Gap = _settings.Gap;
         View.ShowBadges = _settings.ShowSiteBadges;
         View.OffsetChanged += SyncScrollBar;
+        View.OffsetChanged += () => { if (_hoverShown >= 0 && _hoverCard is { IsMouseOver: false }) HideHover(); };
         View.Activated += i => OpenViewer(i);
         View.MiddleClicked += i => OpenViewer(i, newTab: true);
         View.Clicked += OnTileClick;
@@ -162,9 +163,9 @@ public partial class MainWindow
         SideTop.Children.Clear();
         int totalNew = fresh.Values.Sum();
 
-        SideTop.Children.Add(SideRow(null, "All saved tags", _searches.Count.ToString("N0"), totalNew, _current?.IsAll == true, null,
+        SideTop.Children.Add(SideRow(null, "All saved tags", _searches.Count.ToString("N0"), totalNew, _current?.IsAll == true, (string?)null,
             e => OpenAll(WantsNewTab(e)), null, tip: "Every saved tag in one blended view (middle-click or Ctrl+click: new tab)"));
-        var favRow = SideRow(null, "Favourites", "", 0, _current?.Kind == "favourites", null, e => OpenFavourites(WantsNewTab(e)), null, tip: "Your favourites on your accounts, blended");
+        var favRow = SideRow(null, "Favourites", "", 0, _current?.Kind == "favourites", (string?)null, e => OpenFavourites(WantsNewTab(e)), null, tip: "Your favourites on your accounts, blended");
         SideTop.Children.Add(favRow);
         foreach (var c in _categories)
         {
@@ -194,7 +195,8 @@ public partial class MainWindow
             {
                 string detail = ss.LiveOnly ? "live" : _indexer.Current?.Search == ss.Id ? "indexing…" : _indexer.IsBusyWith(ss.Id) ? "waiting" : _countCache.GetValueOrDefault(ss.Id).ToString("N0");
                 bool on = _current?.SearchIds.Contains(ss.Id) == true && _current.CategoryId is null && !_current.IsAll;
-                return SideRow(ss.Pinned ? "\uE718" : null, ss.Name, detail, _newCache.GetValueOrDefault(ss.Id), on, null,
+                var inCats = _categories.Where(c => ss.Categories.Contains(c.Id)).ToList();
+                return SideRow(ss.Pinned ? "\uE718" : null, ss.Name, detail, _newCache.GetValueOrDefault(ss.Id), on, inCats.Select(c => c.Colour).ToList(),
                     e =>
                     {
                         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && e?.ChangedButton == MouseButton.Left)
@@ -207,7 +209,7 @@ public partial class MainWindow
                         else { _sideMulti.Clear(); OpenSaved(ss, WantsNewTab(e)); }
                     },
                     anchor => SearchMenu(anchor, ss),
-                    tip: string.Join("\n", Sites.All.Where(x => ss.Queries.ContainsKey(x)).Select(x => $"{Sites.Name(x)}: {string.Join(" | ", ss.Queries[x])}{(ss.Off.Contains(x) ? " (off)" : "")}")) + "\n\nMiddle-click or Ctrl+click: open in a new tab · Shift+click: blend with the others");
+                    tip: (inCats.Count > 0 ? "In " + string.Join(", ", inCats.Select(c => c.Name)) : "In no collection") + "\n\n" + string.Join("\n", Sites.All.Where(x => ss.Queries.ContainsKey(x)).Select(x => $"{Sites.Name(x)}: {string.Join(" | ", ss.Queries[x])}{(ss.Off.Contains(x) ? " (off)" : "")}")) + "\n\nMiddle-click or Ctrl+click: open in a new tab · Shift+click: blend with the others");
             });
         if (sv is not null && off > 0) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => sv.ScrollToVerticalOffset(off));
         SetRailBadge("Browse", 0);
@@ -234,13 +236,26 @@ public partial class MainWindow
     /// <summary>One line of the sidebar: the name, then how many (faint) and how many are new (+12 in the accent). The chosen
     /// one is in the accent; hovering lifts the row. Rows reach 8 px past the text on both sides so names line up with the labels.</summary>
     private FrameworkElement SideRow(string? glyph, string name, string detail, int fresh, bool on, string? dot, Action<MouseButtonEventArgs?> click, Action<FrameworkElement>? menu, string? tip = null)
+        => SideRow(glyph, name, detail, fresh, on, dot is null ? null : new[] { dot }, click, menu, tip);
+
+    private FrameworkElement SideRow(string? glyph, string name, string detail, int fresh, bool on, IReadOnlyList<string>? dots, Action<MouseButtonEventArgs?> click, Action<FrameworkElement>? menu, string? tip = null)
     {
         var row = new DockPanel { LastChildFill = true };
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (detail.Length > 0) right.Children.Add(new TextBlock { Text = detail, Foreground = Ui.R("Faint"), FontSize = 12, Margin = new Thickness(8, 0, 0, 0), Typography = { NumeralAlignment = FontNumeralAlignment.Tabular } });
         if (fresh > 0) right.Children.Add(new TextBlock { Text = "+" + (fresh > 9999 ? "9,999" : fresh.ToString("N0")), Foreground = Ui.R("Accent"), FontSize = 12, Margin = new Thickness(8, 0, 0, 0), ToolTip = $"{fresh:N0} new since you last looked", Typography = { NumeralAlignment = FontNumeralAlignment.Tabular } });
         DockPanel.SetDock(right, Dock.Right); row.Children.Add(right);
-        if (dot is not null) { var d = new Ellipse(); d.Width = d.Height = 7; d.Fill = Ui.Brush(dot); d.Margin = new Thickness(0, 1, 9, 0); d.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(d, Dock.Left); row.Children.Add(d); }
+        if (dots is { Count: > 0 })
+        {
+            // a dot for each collection it's in (up to three, overlapping a little)
+            var dp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            for (int k = 0; k < Math.Min(3, dots.Count); k++)
+            {
+                var d = new Ellipse { Width = 7, Height = 7, Fill = Ui.Brush(dots[k]), Stroke = Ui.R("Ground"), StrokeThickness = k > 0 ? 1 : 0, Margin = new Thickness(k > 0 ? -2 : 0, 0, 0, 0) };
+                dp.Children.Add(d);
+            }
+            DockPanel.SetDock(dp, Dock.Left); row.Children.Add(dp);
+        }
         if (glyph is not null) { var g = new TextBlock { Text = glyph, FontFamily = Ui.Icons, FontSize = 10, Foreground = Ui.R("Faint"), Margin = new Thickness(0, 1, 7, 0), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(g, Dock.Left); row.Children.Add(g); }
         row.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = on ? Ui.R("Accent") : Ui.R("Text") });
         var b = new Border { Child = row, Height = (double)FindResource("Rh") + 2, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(-8, 0, -8, 0), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = tip };
@@ -272,7 +287,7 @@ public partial class MainWindow
         Add("Open", () => OpenSaved(s));
         Add("Open in a new tab", () => OpenSaved(s, true));
         Add("Edit…", () => EditSearch(s));
-        var cats = new MenuItem { Header = "Categories" };
+        var cats = new MenuItem { Header = "Collections" };
         foreach (var c in _categories)
         {
             var mi = new MenuItem { Header = c.Name, IsCheckable = true, IsChecked = s.Categories.Contains(c.Id), StaysOpenOnClick = true };
@@ -280,7 +295,7 @@ public partial class MainWindow
             mi.Click += (_, _) => { if (mi.IsChecked) s.Categories.Add(cc.Id); else s.Categories.Remove(cc.Id); _db.SaveSearch(s); RefreshSideSoon(); };
             cats.Items.Add(mi);
         }
-        var newCat = new MenuItem { Header = "New category…" };
+        var newCat = new MenuItem { Header = "New collection…" };
         newCat.Click += (_, _) => { if (NewCategory() is { } c) { s.Categories.Add(c.Id); _db.SaveSearch(s); RefreshSearches(); } };
         cats.Items.Add(newCat);
         menu.Items.Add(cats);
@@ -306,7 +321,7 @@ public partial class MainWindow
         void Add(string label, Action a) { var mi = new MenuItem { Header = label }; mi.Click += (_, _) => a(); menu.Items.Add(mi); }
         Add("Open", () => OpenCategory(c));
         Add("Open in a new tab", () => OpenCategory(c, true));
-        Add("Rename…", () => { if (Ui.Ask(this, "Rename category", "A new name:", c.Name, "Rename", t => t.Trim().Length == 0 ? "Give it a name." : null) is { } n) { c.Name = n.Trim(); _db.SaveCategory(c); RefreshSearches(); } });
+        Add("Rename…", () => { if (Ui.Ask(this, "Rename collection", "A new name:", c.Name, "Rename", t => t.Trim().Length == 0 ? "Give it a name." : null) is { } n) { c.Name = n.Trim(); _db.SaveCategory(c); RefreshSearches(); } });
         Add("Colour…", () => Ui.PickColour(anchor, c.Colour, h => { c.Colour = h; _db.SaveCategory(c); RefreshSearches(); }));
         Add("Move up", () => MoveCategory(c, -1));
         Add("Move down", () => MoveCategory(c, 1));
@@ -314,7 +329,7 @@ public partial class MainWindow
         menu.Items.Add(new Separator());
         Add("Delete…", () =>
         {
-            if (!Dialog.Ask(this, $"Delete the category \"{c.Name}\"?", "Its saved tags stay; they're just no longer in this category.", "Delete category", true)) return;
+            if (!Dialog.Ask(this, $"Delete the collection \"{c.Name}\"?", "Its saved tags stay; they're just no longer in this collection.", "Delete collection", true)) return;
             foreach (var s in _searches.Where(s => s.Categories.Remove(c.Id))) _db.SaveSearch(s);
             _db.DeleteCategory(c.Id);
             RefreshSearches();
@@ -336,8 +351,8 @@ public partial class MainWindow
 
     private Category? NewCategory()
     {
-        string? name = Ui.Ask(this, "New category", "Categories group saved tags (Artists, Styles, Content…). A tag can be in as many as you like.", "", "Make category",
-            t => t.Trim().Length == 0 ? "Give it a name." : _categories.Any(c => c.Name.Equals(t.Trim(), StringComparison.OrdinalIgnoreCase)) ? "There's already a category with that name." : null);
+        string? name = Ui.Ask(this, "New collection", "Collections group saved tags (Artists, Styles, Content…). A tag can be in as many as you like.", "", "Make collection",
+            t => t.Trim().Length == 0 ? "Give it a name." : _categories.Any(c => c.Name.Equals(t.Trim(), StringComparison.OrdinalIgnoreCase)) ? "There's already a collection with that name." : null);
         if (name is null) return null;
         var c = new Category { Name = name.Trim(), Colour = Looks.Category[_categories.Count % Looks.Category.Length], Order = _categories.Count };
         _db.SaveCategory(c);
@@ -567,7 +582,7 @@ public partial class MainWindow
         if (v.Kind == "favourites" && v.Draft is { } fd && fd.Queries.Count == 0) ShowEmpty("\uEB51", "Sign in to your accounts (Settings → Accounts) to see your favourites here.", ("Open Settings", () => ShowScreen("Settings"), true));
         else if (_allEntries.Count > 0) ShowEmpty("\uE71C", $"{_allEntries.Count:N0} posts, but none match the filters.", ("Clear the filters", () => { v.Filters = new FilterSet { ShowDeleted = v.Filters.ShowDeleted }; UpdateChips(); ApplyView(false); }, true));
         else if (v.IsAll && _searches.Count == 0) ShowEmptyStart();
-        else if (v.SearchIds.Count == 0 && v.Draft is null) ShowEmpty("\uE8B7", "This category has no saved tags yet. Right-click a saved tag and choose Categories to add it.");
+        else if (v.SearchIds.Count == 0 && v.Draft is null) ShowEmpty("\uE8B7", "This collection has no saved tags yet. Right-click a saved tag and choose Collections to add it, or use Manage (the icon by COLLECTIONS).");
         else ShowEmpty("\uE721", "Nothing found. Check each site's tag in the strip above: a site whose tag finds nothing is shown in amber.");
     }
 
@@ -999,6 +1014,27 @@ public partial class MainWindow
     private void UpdateSortText() => SortText.Text = _current is { Sort.Count: > 0 } v ? string.Join(", then ", v.Sort.Select(SearchText.SortName)) : "Newest";
 
     private void OnSortButton(object s, RoutedEventArgs e) => SortPopup(SortBtn);
+    private void OnResetView(object s, RoutedEventArgs e) => ResetView();
+
+    /// <summary>Opens the view again as it first opens: the saved tag's own sites, sort and filters (or the defaults), dropping
+    /// changes made since. A step in the tab, so Back brings the changed one back.</summary>
+    private void ResetView()
+    {
+        var v = _current;
+        if (v is null) return;
+        switch (v.Kind)
+        {
+            case "saved" when v.Draft is { Id: > 0 } d && _searches.FirstOrDefault(x => x.Id == d.Id) is { } saved: OpenSaved(saved); break;
+            case "category" when v.CategoryId is long c && _categories.FirstOrDefault(x => x.Id == c) is { } cat: OpenCategory(cat); break;
+            case "all": OpenAll(); break;
+            case "favourites": OpenFavourites(); break;
+            case "search": RunSearch(v.Title); break;
+            case "many": OpenMany(v.SearchIds.ToList()); break;
+            case "set" when v.Fixed is { } f: v.Filters = new FilterSet(); v.Sort = new(); UpdateChips(); ApplyView(true); break;
+            default: v.Filters = new FilterSet(); v.Sort = _settings.DefaultSort.ToList(); UpdateChips(); ApplyView(true); break;
+        }
+        Toast("Back to how it opens. Back (mouse back) undoes it.");
+    }
     private void OnFiltersButton(object s, RoutedEventArgs e) => FiltersPopup(FiltersBtn);
 
     private void OnPresets(object s, RoutedEventArgs e)

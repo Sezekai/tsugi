@@ -184,6 +184,11 @@ public partial class MainWindow
         DockPanel.SetDock(change, Dock.Right); folderRow.Children.Add(change);
         folderRow.Children.Add(new TextBlock { Text = "Saves to  " + folder, Foreground = Ui.R("Sec"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
         head.Children.Add(folderRow);
+        var favSw = new CheckBox { Style = Ui.S("Switch"), IsChecked = !_settings.NoFavouriteQueues.Contains(q.Id), Margin = new Thickness(0, 8, 0, 0),
+            Content = "Favourite pictures added to this queue", ToolTip = "When on (and Settings → Browsing → favourite what you download or queue is on), pictures added here are favourited on their sites" };
+        favSw.Checked += (_, _) => { _settings.NoFavouriteQueues.Remove(q.Id); _settings.Save(); };
+        favSw.Unchecked += (_, _) => { _settings.NoFavouriteQueues.Add(q.Id); _settings.Save(); };
+        head.Children.Add(favSw);
         var summary = $"{items.Count:N0} items · {items.Count(i => i.State == ItemState.Done):N0} downloaded · {items.Count(i => i.State == ItemState.Skipped):N0} skipped · {items.Count(i => i.State == ItemState.Failed):N0} failed · {items.Count(i => i.State == ItemState.Queued):N0} waiting";
         head.Children.Add(new TextBlock { Text = summary, Foreground = Ui.R("Faint"), Margin = new Thickness(0, 6, 0, 0) });
         return head;

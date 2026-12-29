@@ -27,7 +27,7 @@ public sealed class AppSettings
     /// <summary>Middle-click and Ctrl+click open a new tab; this switches to it at once (otherwise it opens behind).</summary>
     public bool SwitchToNewTabs { get; set; }
     /// <summary>How tall the strip of pools and parent/child pictures is in the viewer.</summary>
-    public double StripHeight { get; set; } = 150;
+    public double StripHeight { get; set; } = 200;   // the sets strip's width (it was a height before it moved to the left)
 
     // the window
     public double? WinLeft { get; set; }
@@ -59,6 +59,10 @@ public sealed class AppSettings
     public bool SkipOwned { get; set; } = true;
     /// <summary>Anything downloaded or added to a queue is also favourited on its site (where you're signed in to favourite).</summary>
     public bool FavouriteOnSave { get; set; } = true;
+    /// <summary>Queues whose pictures aren't favourited when added (set on the queue's page).</summary>
+    public HashSet<long> NoFavouriteQueues { get; set; } = new();
+    /// <summary>The queue named Average was set not to favourite (done once).</summary>
+    public bool AverageNoFavSet { get; set; }
     /// <summary>History: what to keep (searches, pictures viewed, downloads…).</summary>
     public bool KeepHistory { get; set; } = true;
 

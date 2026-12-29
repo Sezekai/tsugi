@@ -196,6 +196,16 @@ public sealed class DanbooruClient : SiteClient
 
     /// <summary>Adds a favourite (used by favourites sync).</summary>
     public override bool CanFavourite => Auth.Length > 0;
+    public override async Task UnfavouriteAsync(long id, CancellationToken ct)
+    {
+        if (Auth.Length == 0) throw new SiteException(Site, "Sign in to Danbooru to change favourites.", needsSignIn: true);
+        await Net.Gates[Site].WaitAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"{Base}/favorites/{id}.json?{Auth.TrimStart('&')}");
+        req.Headers.UserAgent.ParseAdd(Agent);
+        using var resp = await Net.Client.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode && (int)resp.StatusCode != 404)       // 404: wasn't a favourite
+            throw new SiteException(Site, $"Danbooru didn't remove the favourite ({(int)resp.StatusCode}).", rateLimited: (int)resp.StatusCode == 429);
+    }
     public override async Task FavouriteAsync(long id, CancellationToken ct)
     {
         if (Auth.Length == 0) throw new SiteException(Site, "Sign in to Danbooru to favourite.", needsSignIn: true);

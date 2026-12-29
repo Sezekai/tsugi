@@ -85,7 +85,8 @@
                             <!-- Collections: every saved tag, then the categories (built in code) -->
                             <StackPanel DockPanel.Dock="Top" Margin="0,0,10,0">
                                 <DockPanel Margin="0,0,0,8">
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE710;" FontSize="13" Width="26" Height="24" Click="OnNewCategory" ToolTip="New category" Margin="0,0,-6,0"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE710;" FontSize="13" Width="26" Height="24" Click="OnNewCategory" ToolTip="New collection" Margin="0,0,-6,0"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE762;" FontSize="13" Width="26" Height="24" Click="OnManage" ToolTip="Manage collections and saved tags: tick many, then delete, add to collections…"/>
                                     <TextBlock x:Name="CollectionsLabel" Style="{StaticResource Label}" Text="COLLECTIONS"/>
                                 </DockPanel>
                                 <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,0,-10,0" Padding="0,0,10,0">
@@ -95,6 +96,7 @@
                                 <DockPanel Margin="0,0,0,8">
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8B5;" FontSize="13" Width="26" Height="24" Click="OnImportButton" ToolTip="Import searches (Danbooru, Firefox bookmarks, Boorusama)" Margin="0,0,-6,0"/>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8C8;" FontSize="13" Width="26" Height="24" Click="OnFindSimilar" ToolTip="Find similar saved tags"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE762;" FontSize="13" Width="26" Height="24" Click="OnManage" ToolTip="Manage collections and saved tags: tick many, then delete, add to collections…"/>
                                     <TextBlock x:Name="SavedLabel" Style="{StaticResource Label}" Text="SAVED TAGS"/>
                                 </DockPanel>
                                 <Grid Margin="0,0,0,6">
@@ -162,6 +164,12 @@
                                     </StackPanel>
                                 </Button>
                                 <Button x:Name="PresetBtn" DockPanel.Dock="Left" Style="{StaticResource Link}" Content="Presets" Click="OnPresets" Margin="4,0,0,0" VerticalAlignment="Center" ToolTip="Saved filter and sort sets"/>
+                                <Button x:Name="ResetBtn" DockPanel.Dock="Left" Style="{StaticResource Link}" Click="OnResetView" Margin="4,0,0,0" VerticalAlignment="Center" ToolTip="Back to how this opens: its sites, sort and filters as saved (Back undoes it)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE72C;" FontFamily="{DynamicResource IconFont}" FontSize="12" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                                        <TextBlock Text="Reset" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
                                 <WrapPanel x:Name="Chips" Orientation="Horizontal" Margin="8,0,8,0" VerticalAlignment="Center"/>
                             </DockPanel>
                         </StackPanel>

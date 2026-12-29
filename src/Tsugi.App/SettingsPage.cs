@@ -18,51 +18,44 @@ public partial class MainWindow
 
     private readonly List<(string title, FrameworkElement card)> _setSections = new();
     private double _settingsScroll;
+    private string _settingsPart = "Accounts";
 
-    /// <summary>Settings: a list of its sections on the left (click to jump, the one you're reading is lit), the sections on the
-    /// right, all in one centred column with the page's title above it.</summary>
+    /// <summary>Settings: its sections listed on the left; only the one you choose is built and shown on the right (so the page
+    /// opens at once, and Storage only measures folders when you look at it).</summary>
     private void ShowSettings()
     {
-        _setSections.Clear();
-        var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 24) };
-        AccountsSection(stack);
-        BrowsingSection(stack);
-        SearchingSection(stack);
-        DownloadsSection(stack);
-        OwnedSection(stack);
-        BackupsSection(stack);
-        StorageSection(stack);
-        ResetSection(stack);
-        AboutSection(stack);
-        var scroll = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 12, 0) };
-
-        var nav = new StackPanel { Margin = new Thickness(0, 2, 28, 0) };
-        var navItems = new List<RadioButton>();
-        foreach (var (title, card) in _setSections)
+        var parts = new (string title, Action<Panel> build)[]
         {
-            var rb = new RadioButton { Content = title, Style = Ui.S("Tab"), GroupName = "setnav", Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Left };
-            var c = card;
-            rb.Click += (_, _) => { var at = c.TransformToAncestor(stack).Transform(new Point(0, 0)); scroll.ScrollToVerticalOffset(at.Y); };
-            navItems.Add(rb); nav.Children.Add(rb);
-        }
-        if (navItems.Count > 0) navItems[0].IsChecked = true;
-        scroll.ScrollChanged += (_, _) =>
-        {
-            _settingsScroll = scroll.VerticalOffset;
-            int on = 0;
-            for (int i = 0; i < _setSections.Count; i++)
-            {
-                try { if (_setSections[i].card.TransformToAncestor(stack).Transform(new Point(0, 0)).Y <= scroll.VerticalOffset + 40) on = i; } catch { }
-            }
-            if (scroll.VerticalOffset >= scroll.ScrollableHeight - 2 && _setSections.Count > 0) on = _setSections.Count - 1;
-            for (int i = 0; i < navItems.Count; i++) navItems[i].IsChecked = i == on;
+            ("Accounts", AccountsSection), ("Browsing", BrowsingSection), ("Searching and the index", SearchingSection), ("Downloads", DownloadsSection),
+            ("Pictures you already have", OwnedSection), ("Backup and export", BackupsSection), ("Storage", StorageSection), ("Reset", ResetSection), ("About", AboutSection),
         };
+        if (!parts.Any(x => x.title == _settingsPart)) _settingsPart = parts[0].title;
+        var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 24) };
+        var scroll = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 12, 0) };
+        scroll.ScrollChanged += (_, _) => _settingsScroll = scroll.VerticalOffset;
+        void Build(string title)
+        {
+            _settingsPart = title;
+            _setSections.Clear();
+            stack.Children.Clear();
+            parts.First(x => x.title == title).build(stack);
+            scroll.ScrollToVerticalOffset(0);
+        }
+        var nav = new StackPanel { Margin = new Thickness(0, 2, 28, 0) };
+        foreach (var (title, _) in parts)
+        {
+            var rb = new RadioButton { Content = title, Style = Ui.S("Tab"), GroupName = "setnav", Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Left, IsChecked = title == _settingsPart };
+            string t = title;
+            rb.Checked += (_, _) => Build(t);
+            nav.Children.Add(rb);
+        }
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.Children.Add(nav);
         Grid.SetColumn(scroll, 1); grid.Children.Add(scroll);
         double keep = _screen == "Settings" ? _settingsScroll : 0;
+        Build(_settingsPart);
         ShowPage("Settings", "Changes apply at once.", grid, centred: 1240);
         if (keep > 0) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => scroll.ScrollToVerticalOffset(keep));
     }

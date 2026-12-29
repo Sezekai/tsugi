@@ -120,6 +120,7 @@ public partial class MainWindow
                 case "Settings": ShowSettings(); break;
                 case "Look": OpenLook(); break;
                 case "History": ShowHistory(); break;
+                case "Manage": ShowManage(); break;
             }
         }
         UpdateNavButtons();

@@ -40,6 +40,17 @@ public partial class MainWindow : Window
         _settings.Save();
         Net.Version = AppUpdates.Real;
         _db = new Db(AppPaths.Database);
+        if (!_settings.AverageNoFavSet)
+            Task.Run(() =>
+            {
+                // the queue named Average is for pictures you don't want favourited (asked for once; the queue's switch changes it)
+                try
+                {
+                    var avg = _db.Queues().FirstOrDefault(x => x.Name.Trim().Equals("Average", StringComparison.OrdinalIgnoreCase));
+                    Dispatcher.BeginInvoke(() => { if (avg is not null) _settings.NoFavouriteQueues.Add(avg.Id); _settings.AverageNoFavSet = avg is not null; _settings.Save(); });
+                }
+                catch { }
+            });
         _accounts = new AccountStore(AppPaths.AccountsFile);
         _sites = new SiteClients(_accounts);
         GelbooruClient.Remember(_db.TagKinds(Site.Gelbooru));

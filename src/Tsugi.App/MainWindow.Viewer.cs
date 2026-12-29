@@ -41,12 +41,12 @@ public partial class MainWindow
     private StackPanel? _vPanel;
     private Border? _vPanelHost;
     private Border? _vStripHost;
-    private StackPanel? _vStripTabs;
+    private WrapPanel? _vStripTabs;
     private StackPanel? _vStripRow;
     private ScrollViewer? _vStripScroll;
     private Slider? _vStripSlider;
     private GridSplitter? _vStripSplit;
-    private RowDefinition? _vStripRowDef;
+    private ColumnDefinition? _vStripColDef;
     private string _vStripKey = "";
     private string _vPanelKey = "";
     private string _vStripTab = "";
@@ -68,15 +68,16 @@ public partial class MainWindow
     private void BuildViewer()
     {
         if (_vStage is not null) return;
+        // columns: the sets strip (pools, parent and children) on the left, its handle, the picture, the side panel
         var g = new Grid();
-        g.ColumnDefinitions.Add(new ColumnDefinition());
+        _vStripColDef = new ColumnDefinition { Width = new GridLength(0) };
+        g.ColumnDefinitions.Add(_vStripColDef);
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 200 });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(52) });
         g.RowDefinitions.Add(new RowDefinition { MinHeight = 120 });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _vStripRowDef = new RowDefinition { Height = new GridLength(0) };
-        g.RowDefinitions.Add(_vStripRowDef);
 
         // top: close, position, actions
         var top = new DockPanel { Margin = new Thickness(16, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -101,7 +102,7 @@ public partial class MainWindow
         Act("\uE774", "Open on site", () => { if (CurPost is { } p) OpenPath(p.PageUrl); }, "Open this post on the site");
         Act("\uE8A9", "Panel", ToggleViewerPanel, "Show or hide the side panel (H)");
         top.Children.Add(actions);
-        Grid.SetColumnSpan(top, 2);
+        Grid.SetColumnSpan(top, 4);
         g.Children.Add(top);
 
         _vStage = new ViewerStage();
@@ -112,7 +113,7 @@ public partial class MainWindow
         stageHost.Children.Add(_vStage);
         stageHost.Children.Add(_vNotes);
         stageHost.SizeChanged += (_, _) => DrawNotes();
-        Grid.SetRow(stageHost, 1);
+        Grid.SetRow(stageHost, 1); Grid.SetColumn(stageHost, 2);
         g.Children.Add(stageHost);
 
         // video controls
@@ -134,36 +135,36 @@ public partial class MainWindow
         vrow.Children.Add(seek);
         _vVideoBar.Children.Add(vrow);
         _vVideoBar.Tag = seek;
-        Grid.SetRow(_vVideoBar, 2);
+        Grid.SetRow(_vVideoBar, 2); Grid.SetColumn(_vVideoBar, 2);
         g.Children.Add(_vVideoBar);
 
-        // pools and parent/child sets: a tab for each, a row of pictures, a slider (and the wheel) to move along it, and a
-        // handle above it to make it taller or shorter
-        _vStripSplit = new GridSplitter { Height = 6, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, Cursor = Cursors.SizeNS, Visibility = Visibility.Collapsed, ToolTip = "Drag to make the strip taller or shorter" };
-        _vStripSplit.DragCompleted += (_, _) => { if (_vStripRowDef is not null) { _settings.StripHeight = Math.Clamp(_vStripRowDef.ActualHeight, 110, 600); _vStripRowDef.Height = new GridLength(_settings.StripHeight); _settings.Save(); FitStripPictures(); } };
-        Grid.SetRow(_vStripSplit, 3);
+        // pools and parent/child sets, on the left: a tab for each, a column of pictures, a slider (and the wheel) to move
+        // along it, and a handle on its right edge to make it wider or narrower
+        _vStripSplit = new GridSplitter { Width = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch, Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext, Cursor = Cursors.SizeWE, Visibility = Visibility.Collapsed, ToolTip = "Drag to make the strip wider or narrower" };
+        _vStripSplit.DragCompleted += (_, _) => { if (_vStripColDef is not null) { _settings.StripHeight = Math.Clamp(_vStripColDef.ActualWidth, 120, 600); _vStripColDef.Width = new GridLength(_settings.StripHeight); _settings.Save(); FitStripPictures(); } };
+        Grid.SetColumn(_vStripSplit, 1); Grid.SetRow(_vStripSplit, 1); Grid.SetRowSpan(_vStripSplit, 2);
         g.Children.Add(_vStripSplit);
         var stripDock = new DockPanel();
-        _vStripTabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        _vStripTabs = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
         DockPanel.SetDock(_vStripTabs, Dock.Top); stripDock.Children.Add(_vStripTabs);
-        _vStripSlider = new Slider { Minimum = 0, Maximum = 1, IsMoveToPointEnabled = true, Margin = new Thickness(0, 6, 0, 0), ToolTip = "Move along the set (or use the mouse wheel over the pictures)" };
-        DockPanel.SetDock(_vStripSlider, Dock.Bottom); stripDock.Children.Add(_vStripSlider);
-        _vStripRow = new StackPanel { Orientation = Orientation.Horizontal };
-        _vStripScroll = new ScrollViewer { Content = _vStripRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        _vStripSlider = new Slider { Orientation = Orientation.Vertical, Minimum = 0, Maximum = 1, IsMoveToPointEnabled = true, IsDirectionReversed = true, Margin = new Thickness(6, 0, 0, 0), ToolTip = "Move along the set (or use the mouse wheel over the pictures)" };
+        DockPanel.SetDock(_vStripSlider, Dock.Right); stripDock.Children.Add(_vStripSlider);
+        _vStripRow = new StackPanel { Orientation = Orientation.Vertical };
+        _vStripScroll = new ScrollViewer { Content = _vStripRow, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
         bool syncing = false;
-        _vStripScroll.ScrollChanged += (_, _) => { syncing = true; _vStripSlider.Maximum = Math.Max(0.0001, _vStripScroll.ScrollableWidth); _vStripSlider.Value = _vStripScroll.HorizontalOffset; _vStripSlider.Visibility = _vStripScroll.ScrollableWidth > 1 ? Visibility.Visible : Visibility.Hidden; syncing = false; };
-        _vStripSlider.ValueChanged += (_, e) => { if (!syncing) _vStripScroll.ScrollToHorizontalOffset(e.NewValue); };
-        _vStripScroll.PreviewMouseWheel += (_, e) => { _vStripScroll.ScrollToHorizontalOffset(_vStripScroll.HorizontalOffset - e.Delta * 1.2); e.Handled = true; };
+        _vStripScroll.ScrollChanged += (_, _) => { syncing = true; _vStripSlider.Maximum = Math.Max(0.0001, _vStripScroll.ScrollableHeight); _vStripSlider.Value = _vStripScroll.VerticalOffset; _vStripSlider.Visibility = _vStripScroll.ScrollableHeight > 1 ? Visibility.Visible : Visibility.Collapsed; syncing = false; };
+        _vStripSlider.ValueChanged += (_, e) => { if (!syncing) _vStripScroll.ScrollToVerticalOffset(e.NewValue); };
+        _vStripScroll.PreviewMouseWheel += (_, e) => { _vStripScroll.ScrollToVerticalOffset(_vStripScroll.VerticalOffset - e.Delta * 1.2); e.Handled = true; };
         stripDock.Children.Add(_vStripScroll);
-        _vStripHost = new Border { Child = stripDock, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 8, 16, 8), Visibility = Visibility.Collapsed };
+        _vStripHost = new Border { Child = stripDock, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(12, 10, 8, 10), Visibility = Visibility.Collapsed };
         _vStripHost.SizeChanged += (_, _) => FitStripPictures();
-        Grid.SetRow(_vStripHost, 4);
+        Grid.SetColumn(_vStripHost, 0); Grid.SetRow(_vStripHost, 1); Grid.SetRowSpan(_vStripHost, 2);
         g.Children.Add(_vStripHost);
 
         // the side panel
         _vPanel = new StackPanel { Margin = new Thickness(18, 6, 18, 18) };
         _vPanelHost = new Border { Width = 360, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(1, 0, 0, 0), Child = new ScrollViewer { Content = _vPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled } };
-        Grid.SetColumn(_vPanelHost, 1); Grid.SetRow(_vPanelHost, 1); Grid.SetRowSpan(_vPanelHost, 4);
+        Grid.SetColumn(_vPanelHost, 3); Grid.SetRow(_vPanelHost, 1); Grid.SetRowSpan(_vPanelHost, 2);
         g.Children.Add(_vPanelHost);
 
         ViewerHost.Children.Add(g);
@@ -479,6 +480,17 @@ public partial class MainWindow
         if (p.ParentId is long par) Info("Parent", $"#{par}");
         if (_marks.Owned(p) is { } own) Info("You have it", own);
         if (e.FromSearches.Count > 0) Info("From", string.Join(", ", e.FromSearches.Select(NameOfSearch)));
+        {
+            // your favourite on its sites, and the way to take it out (or add it)
+            var favs = e.Copies.Where(c => _marks.Favourited(c)).ToList();
+            var favRow = new StackPanel { Orientation = Orientation.Horizontal };
+            favRow.Children.Add(new TextBlock { Text = favs.Count > 0 ? string.Join(", ", favs.Select(c => Sites.Name(c.Site))) : "No", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 10, 2) });
+            var fb = new Button { Style = Ui.S("Link"), Padding = new Thickness(0), Content = favs.Count > 0 ? "Remove" : "Favourite", VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = favs.Count > 0 ? "Take it out of your favourites on " + string.Join(", ", favs.Select(c => Sites.Name(c.Site))) : "Favourite it on your accounts (V)" };
+            fb.Click += (_, _) => { if (favs.Count > 0) _ = Unfavourite(favs); else _ = Favourite(new() { e }).ContinueWith(_ => { if (CurPost == p) ShowInViewer(_vIndex); }, TaskScheduler.FromCurrentSynchronizationContext()); };
+            favRow.Children.Add(fb);
+            Info("Your favourite", null, favRow);
+        }
         s.Children.Add(info);
         // downloaded? (asks the database, so it's read in the background)
         var dlRow = new TextBlock { Foreground = Ui.R("Ok"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed };
@@ -552,13 +564,14 @@ public partial class MainWindow
 
     /// <summary>One tag in the panel. Click: search it (Back returns here) · middle-click or Ctrl+click: in a new tab ·
     /// Shift+click: add it to this search · right-click: more, including saving it as a tag without leaving.</summary>
-    private FrameworkElement TagWord(string t, TagKind kind)
+    private FrameworkElement TagWord(string t, TagKind kind, bool plain = false)
     {
-        var tb = new TextBlock { Text = t.Replace('_', ' '), Foreground = KindBrush(kind), Margin = new Thickness(0, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        var b = new Border { Child = tb, Padding = new Thickness(7, 2, 7, 3), Margin = new Thickness(0, 0, 4, 4), CornerRadius = new CornerRadius(5), Background = Ui.R("Raised"), Cursor = Cursors.Hand,
+        var tb = new TextBlock { Text = t.Replace('_', ' '), Foreground = KindBrush(kind), Margin = new Thickness(0, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = plain ? 12.5 : 13 };
+        var b = new Border { Child = tb, Padding = plain ? new Thickness(3, 1, 3, 1) : new Thickness(7, 2, 7, 3), Margin = plain ? new Thickness(0, 0, 4, 1) : new Thickness(0, 0, 4, 4), CornerRadius = new CornerRadius(plain ? 3 : 5),
+            Background = plain ? Brushes.Transparent : Ui.R("Raised"), Cursor = Cursors.Hand,
             ToolTip = "Click: search it · Middle-click or Ctrl+click: in a new tab · Shift+click: add it to this search · Right-click: more" };
-        b.MouseEnter += (_, _) => b.Background = Ui.R("Raised2");
-        b.MouseLeave += (_, _) => b.Background = Ui.R("Raised");
+        b.MouseEnter += (_, _) => b.Background = Ui.R(plain ? "Raised" : "Raised2");
+        b.MouseLeave += (_, _) => b.Background = plain ? Brushes.Transparent : Ui.R("Raised");
         string tag = t;
         b.MouseUp += (_, ev) =>
         {
@@ -684,7 +697,7 @@ public partial class MainWindow
         if (_vStripHost is null) return;
         _vStripHost.Visibility = Visibility.Collapsed;
         _vStripSplit!.Visibility = Visibility.Collapsed;
-        _vStripRowDef!.Height = new GridLength(0);
+        _vStripColDef!.Width = new GridLength(0);
         _vStripKey = "";
     }
 
@@ -693,12 +706,12 @@ public partial class MainWindow
         if (_vSets.Count == 0) { HideStrip(); return; }
         _vStripHost!.Visibility = Visibility.Visible;
         _vStripSplit!.Visibility = Visibility.Visible;
-        _vStripRowDef!.Height = new GridLength(Math.Clamp(_settings.StripHeight, 110, 600));
+        _vStripColDef!.Width = new GridLength(Math.Clamp(_settings.StripHeight, 120, 600));
         if (!_vSets.ContainsKey(_vStripTab)) _vStripTab = _vSets.Keys.First();
         _vStripTabs!.Children.Clear();
         foreach (var (k, (label, _)) in _vSets)
         {
-            var rb = new RadioButton { Content = label, Style = Ui.S("Tab"), GroupName = "vstrip", IsChecked = k == _vStripTab, Margin = new Thickness(0, 0, 20, 0), Height = 26 };
+            var rb = new RadioButton { Content = label, Style = Ui.S("Tab"), GroupName = "vstrip", IsChecked = k == _vStripTab, Margin = new Thickness(0, 0, 14, 4), Height = 26 };
             string kk = k;
             rb.Checked += (_, _) => { _vStripTab = kk; FillStrip(p); };
             _vStripTabs.Children.Add(rb);
@@ -718,7 +731,7 @@ public partial class MainWindow
         foreach (var x in posts)
         {
             var img = new Image { Stretch = Stretch.Uniform };
-            var frame = new Border { Child = img, Margin = new Thickness(0, 0, 8, 0), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent, Cursor = Cursors.Hand, Tag = x.Key, ToolTip = $"{Sites.Name(x.Site)} #{x.Id}\nClick: open · Middle-click or Ctrl+click: in a new tab", Background = Ui.R("Raised"), MinWidth = 40 };
+            var frame = new Border { Child = img, Margin = new Thickness(0, 0, 0, 8), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent, Cursor = Cursors.Hand, Tag = x.Key, ToolTip = $"{Sites.Name(x.Site)} #{x.Id}\nClick: open · Middle-click or Ctrl+click: in a new tab", Background = Ui.R("Raised"), MinHeight = 40 };
             var px = x;
             _ = Task.Run(async () =>
             {
@@ -760,8 +773,9 @@ public partial class MainWindow
     private void FitStripPictures()
     {
         if (_vStripRow is null || _vStripHost is null) return;
-        double h = Math.Max(40, (_vStripRowDef?.ActualHeight ?? _settings.StripHeight) - 16 - 32 - 26);
-        foreach (var f in _vStripRow.Children.OfType<Border>()) f.Height = h;
+        // each picture as wide as the strip (less the slider), at its own height
+        double w = Math.Max(60, (_vStripColDef?.ActualWidth ?? _settings.StripHeight) - 20 - (_vStripSlider?.Visibility == Visibility.Visible ? 26 : 0));
+        foreach (var f in _vStripRow.Children.OfType<Border>()) { f.Width = w; f.MaxHeight = w * 1.6; }
     }
 
     // ---- keys in the viewer ----

@@ -21,7 +21,7 @@ public sealed class QueueInfo
     public long Bytes { get; set; }
 }
 
-public enum HistoryKind { Search = 0, SavedTag = 1, Viewed = 2, Download = 3, QueueDownload = 4, Favourite = 5, Queued = 6 }
+public enum HistoryKind { Search = 0, SavedTag = 1, Viewed = 2, Download = 3, QueueDownload = 4, Favourite = 5, Queued = 6, Unfavourite = 7 }
 
 /// <summary>One line of the History screen: a search, a saved tag opened, a picture viewed, a download, a favourite.</summary>
 public sealed class HistoryEntry
@@ -511,6 +511,17 @@ CREATE INDEX IF NOT EXISTS history_key ON history(kind, key);
         {
             using var cmd = c.CreateCommand(); cmd.Transaction = tx;
             cmd.CommandText = "INSERT OR IGNORE INTO favs(site, id) VALUES($s, $i)";
+            var s = cmd.Parameters.Add("$s", SqliteType.Integer); var i = cmd.Parameters.Add("$i", SqliteType.Integer);
+            foreach (var p in l) { s.Value = (int)p.Site; i.Value = p.Id; cmd.ExecuteNonQuery(); }
+        });
+    }
+    public void RemoveFavs(IEnumerable<Post> posts)
+    {
+        var l = posts.ToList();
+        Batch((c, tx) =>
+        {
+            using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+            cmd.CommandText = "DELETE FROM favs WHERE site=$s AND id=$i";
             var s = cmd.Parameters.Add("$s", SqliteType.Integer); var i = cmd.Parameters.Add("$i", SqliteType.Integer);
             foreach (var p in l) { s.Value = (int)p.Site; i.Value = p.Id; cmd.ExecuteNonQuery(); }
         });

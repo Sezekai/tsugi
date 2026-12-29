@@ -99,6 +99,8 @@ public partial class MainWindow
         }
         Add(many.Count == 1 ? "Add to queue…" : $"Add {many.Count} to queue…", () => AddToQueue(many.Select(x => x.Best).ToList()));
         Add(many.Count == 1 ? "Favourite" : $"Favourite {many.Count}", () => _ = Favourite(many));
+        if (many.Any(x => _marks.Favourited(x)))
+            Add(many.Count == 1 ? "Remove from favourites" : $"Remove {many.Count(x => _marks.Favourited(x))} from favourites", () => _ = Unfavourite(many.SelectMany(x => x.Copies).Where(c => _marks.Favourited(c)).ToList()));
         if (many.Count == 1)
         {
             menu.Items.Add(new Separator());
@@ -118,18 +120,29 @@ public partial class MainWindow
     // ---- the hover card (like Danbooru's) ----
 
     private readonly DispatcherTimer _hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private Popup? _hoverPop;
-    private int _hoverIndex = -1;
+    private readonly DispatcherTimer _hoverLeave = new() { Interval = TimeSpan.FromMilliseconds(220) };
+    private Border? _hoverCard;
+    private int _hoverIndex = -1, _hoverShown = -1;
 
     private void OnHover(int i)
     {
         _hoverTimer.Stop();
-        HideHover();
+        // moving onto the card itself keeps it (the grid reports leaving its tile first)
+        if (i < 0 && _hoverCard is { IsVisible: true }) { _hoverLeave.Tick -= HoverLeaveTick; _hoverLeave.Tick += HoverLeaveTick; _hoverLeave.Start(); return; }
+        if (i != _hoverShown) HideHover();
         _hoverIndex = i;
-        if (i < 0 || ViewerOpen || _settings.HoverDelayMs <= 0) return;
+        if (i < 0 || ViewerOpen || _settings.HoverDelayMs <= 0 || i == _hoverShown) return;
         _hoverTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(150, _settings.HoverDelayMs));
         _hoverTimer.Tick -= HoverTick; _hoverTimer.Tick += HoverTick;
         _hoverTimer.Start();
+    }
+
+    private void HoverLeaveTick(object? s, EventArgs e)
+    {
+        _hoverLeave.Stop();
+        if (_hoverCard is { IsMouseOver: true }) return;
+        if (View.HoverIndex == _hoverShown && _hoverShown >= 0) return;
+        HideHover();
     }
 
     private void HoverTick(object? s, EventArgs e)
@@ -140,16 +153,21 @@ public partial class MainWindow
         ShowHoverCard(View.Items[i], View.RectOf(i));
     }
 
-    private void HideHover() { if (_hoverPop is not null) _hoverPop.IsOpen = false; }
+    private void HideHover()
+    {
+        _hoverShown = -1;
+        if (_hoverCard is not null) _hoverCard.Visibility = Visibility.Collapsed;
+    }
 
+    /// <summary>
+    /// The hover card: the post's details beside its tile (not the picture again: the tile shows it). It sits in the window,
+    /// not a separate pop-up window, so it opens at once; move onto it to click its tags (click: search, middle-click or
+    /// Ctrl+click: new tab, right-click: more).
+    /// </summary>
     private void ShowHoverCard(Entry e, Rect tile)
     {
         var b = e.Best;
         var stack = new StackPanel();
-        // a bigger look at it
-        var img = new Image { Stretch = Stretch.Uniform, MaxHeight = 300, MaxWidth = 380, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
-        img.Source = _thumbs.Get(b);
-        stack.Children.Add(img);
         var head = new WrapPanel();
         foreach (var c in e.Copies)
         {
@@ -174,9 +192,10 @@ public partial class MainWindow
             var l = tags.Distinct().ToList();
             if (l.Count == 0) return;
             stack.Children.Add(new TextBlock { Text = title, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = Ui.R("Faint"), Margin = new Thickness(0, 8, 0, 2) });
-            var wrap = new WrapPanel();
-            foreach (var t in l.Take(kind == TagKind.General ? 40 : 12)) wrap.Children.Add(new TextBlock { Text = t.Replace('_', ' '), Foreground = KindBrush(kind), FontSize = 12, Margin = new Thickness(0, 0, 10, 2) });
-            if (l.Count > (kind == TagKind.General ? 40 : 12)) wrap.Children.Add(new TextBlock { Text = $"+{l.Count - 40} more", Foreground = Ui.R("Faint"), FontSize = 12 });
+            var wrap = new WrapPanel { Margin = new Thickness(-3, 0, 0, 0) };
+            int cap = kind == TagKind.General ? 60 : 16;
+            foreach (var t in l.Take(cap)) wrap.Children.Add(TagWord(t, kind, plain: true));
+            if (l.Count > cap) wrap.Children.Add(new TextBlock { Text = $"+{l.Count - cap} more", Foreground = Ui.R("Faint"), FontSize = 12, Margin = new Thickness(3, 1, 0, 0) });
             stack.Children.Add(wrap);
         }
         var all = e.Copies;
@@ -188,22 +207,28 @@ public partial class MainWindow
         Group("Meta", all.SelectMany(c => c.Meta), TagKind.Meta);
         if (_marks.Owned(b) is { } own) stack.Children.Add(new TextBlock { Text = "You have it: " + own, Foreground = Ui.R("Ok"), FontSize = 12, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap });
 
-        _hoverPop ??= new Popup { AllowsTransparency = true, Placement = PlacementMode.Relative, PlacementTarget = View, StaysOpen = true, IsHitTestVisible = false };
-        var card = new Border { Child = stack, Width = 400, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12), Margin = new Thickness(8), Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.45 } };
-        TextElement.SetForeground(card, Ui.R("Text"));
-        TextElement.SetFontFamily(card, (FontFamily)FindResource("AppFont"));
-        _hoverPop.Child = card;
-        // beside the tile: to the right when there's room, else to the left
-        double x = tile.Right + 4 + 420 < View.ActualWidth ? tile.Right + 4 : Math.Max(0, tile.Left - 420);
-        _hoverPop.HorizontalOffset = x;
-        _hoverPop.VerticalOffset = Math.Max(0, Math.Min(tile.Top, View.ActualHeight - 520));
-        _hoverPop.IsOpen = true;
+        if (_hoverCard is null)
+        {
+            _hoverCard = new Border { Width = 400, Background = Ui.R("Panel"), BorderBrush = Ui.R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 10, 12, 12),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
+            _hoverCard.MouseLeave += (_, _) => { _hoverLeave.Tick -= HoverLeaveTick; _hoverLeave.Tick += HoverLeaveTick; _hoverLeave.Start(); };
+            Panel.SetZIndex(_hoverCard, 50);
+            Work.Children.Add(_hoverCard);
+        }
+        _hoverCard.Child = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        _hoverCard.MaxHeight = Math.Max(160, View.ActualHeight - 16);
+        // beside the tile: to the right when there's room, else to the left; it may overlap the tile's edge so the mouse can reach it
+        double x = tile.Right + 404 < View.ActualWidth ? tile.Right - 2 : Math.Max(0, tile.Left - 398);
+        double y = Math.Max(4, Math.Min(tile.Top, View.ActualHeight - 300));
+        _hoverCard.Margin = new Thickness(x, y, 0, 0);
+        _hoverCard.Visibility = Visibility.Visible;
+        _hoverShown = -1; for (int k = 0; k < View.Items.Count; k++) if (View.Items[k] == e) { _hoverShown = k; break; }
         // Gelbooru lists no tag types: fetch them, then refresh the card
         if (b.Site == Site.Gelbooru && b.Artists.Length == 0 && b.Characters.Length == 0)
             _ = Task.Run(async () =>
             {
                 try { await _sites[Site.Gelbooru].DetailsAsync(b, CancellationToken.None); } catch { return; }
-                Dispatcher.BeginInvoke(() => { if (_hoverPop?.IsOpen == true && View.HoverIndex >= 0 && View.HoverIndex < View.Items.Count && View.Items[View.HoverIndex] == e) ShowHoverCard(e, tile); });
+                Dispatcher.BeginInvoke(() => { if (_hoverCard?.IsVisible == true && _hoverShown >= 0 && _hoverShown < View.Items.Count && View.Items[_hoverShown] == e) ShowHoverCard(e, tile); });
             });
     }
 
@@ -220,7 +245,7 @@ public partial class MainWindow
         string name = _db.Queue(id)?.Name ?? "";
         Toast($"{added:N0} added to \"{name}\"" + (added < posts.Count ? $", {posts.Count - added:N0} already there" : "") + ".");
         foreach (var p in posts.Take(200)) Remember(new HistoryEntry { Kind = HistoryKind.Queued, Title = ShortTitle(p), Detail = name, Key = p.Key, Post = p });
-        if (_settings.FavouriteOnSave) FavouriteQuietly(posts);
+        if (_settings.FavouriteOnSave && !_settings.NoFavouriteQueues.Contains(id)) FavouriteQuietly(posts);
         RefreshQueuesSoon();
     }
 
@@ -393,6 +418,29 @@ public partial class MainWindow
         var sitesDone = can.Select(p => Sites.Name(p.Site)).Distinct();
         int none = entries.Count(e => e.Copies.All(c => !_sites[c.Site].CanFavourite));
         Toast($"Favourited {done:N0} on {string.Join(", ", sitesDone)}" + (failed > 0 ? $", {failed} failed (see the log)" : "") + (none > 0 ? $". {none:N0} are only on sites you aren't signed in to favourite on." : "."), failed > 0);
+    }
+
+    /// <summary>Takes the pictures out of your favourites on every site they're on where Tsugi can change favourites.</summary>
+    private async Task Unfavourite(List<Post> posts)
+    {
+        var can = posts.Where(p => _sites[p.Site].CanFavourite).ToList();
+        if (can.Count == 0) { Toast("Sign in to change favourites: Settings → Accounts.", true); return; }
+        int done = 0, failed = 0;
+        foreach (var p in can)
+        {
+            try
+            {
+                await _sites[p.Site].UnfavouriteAsync(p.Id, CancellationToken.None);
+                done++;
+                _db.RemoveFavs(new[] { p });
+                _marks.RemoveFav(p);
+                Remember(new HistoryEntry { Kind = HistoryKind.Unfavourite, Title = ShortTitle(p), Detail = Sites.Name(p.Site), Key = p.Key, Post = p });
+            }
+            catch (Exception e) { failed++; AppLog.Warn($"Removing the favourite {Sites.Name(p.Site)} {p.Id}: {e.Message}"); }
+        }
+        View.InvalidateVisual();
+        if (ViewerOpen && CurPost is { } cur) ShowInViewer(_vIndex);
+        Toast($"Removed {done:N0} from your favourites on {string.Join(", ", can.Select(p => Sites.Name(p.Site)).Distinct())}" + (failed > 0 ? $", {failed} failed (see the log)." : "."), failed > 0);
     }
 
     /// <summary>Favourites in the background (after a download or adding to a queue), saying only if something goes wrong.</summary>

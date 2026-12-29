@@ -33,7 +33,7 @@ public static class Dialog
         {
             Child = stack, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
             Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(16),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.5 },
+
         };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
         w.ShowDialog();
@@ -76,7 +76,7 @@ public static class Dialog
         {
             Child = stack, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
             Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(16),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.5 },
+
         };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
         w.Loaded += (_, _) =>
@@ -122,7 +122,7 @@ public static class Dialog
         {
             Child = stack, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
             Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(16),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.5 },
+
         };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
         w.ShowDialog();
@@ -158,7 +158,7 @@ public static class Dialog
         {
             Child = dock, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
             Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(16),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.5 },
+
         };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
         w.ShowDialog();
@@ -199,7 +199,7 @@ public static class Dialog
         {
             Child = dock, Background = R("Panel"), BorderBrush = R("Line2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
             Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(16),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = 0.5 },
+
         };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
         w.ShowDialog();

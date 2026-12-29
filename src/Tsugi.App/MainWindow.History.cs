@@ -26,7 +26,7 @@ public partial class MainWindow
         ("Downloads", "Downloads", new[] { HistoryKind.Download }),
         ("QueueDownloads", "Queue downloads", new[] { HistoryKind.QueueDownload }),
         ("Queued", "Added to queues", new[] { HistoryKind.Queued }),
-        ("Favourites", "Favourites", new[] { HistoryKind.Favourite }),
+        ("Favourites", "Favourites", new[] { HistoryKind.Favourite, HistoryKind.Unfavourite }),
     };
 
     /// <summary>Adds to the history in the background (unless history is turned off).</summary>
@@ -114,7 +114,7 @@ public partial class MainWindow
         {
             HistoryKind.Search => ("\uE721", "Search"), HistoryKind.SavedTag => ("\uE8EC", "Saved tag"), HistoryKind.Viewed => ("\uE7B3", "Viewed"),
             HistoryKind.Download => ("\uE896", "Downloaded"), HistoryKind.QueueDownload => ("\uE896", "Downloaded from a queue"), HistoryKind.Queued => ("\uE710", "Added to a queue"),
-            HistoryKind.Favourite => ("\uEB51", "Favourited"), _ => ("\uE81C", ""),
+            HistoryKind.Favourite => ("\uEB51", "Favourited"), HistoryKind.Unfavourite => ("\uEB52", "Removed from favourites"), _ => ("\uE81C", ""),
         };
         // a picture's thumbnail, or the kind's icon
         var pic = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(4), Background = Ui.R("Raised"), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, ClipToBounds = true };
@@ -140,6 +140,10 @@ public partial class MainWindow
         var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (h.Data.Length > 0 && (h.Kind is HistoryKind.Download or HistoryKind.QueueDownload))
             acts.Children.Add(Ui.IconBtn("\uE838", () => { if (File.Exists(h.Data)) ShowInExplorer(h.Data); else Toast("That file isn't there any more.", true); }, "Show the file"));
+        if (h.Post is { } fp && _marks.Favourited(fp))
+            acts.Children.Add(Ui.IconBtn("\uEB52", () => _ = Unfavourite(new() { fp }).ContinueWith(_ => FillHistory(), TaskScheduler.FromCurrentSynchronizationContext()), "Remove from your favourites on " + Sites.Name(fp.Site)));
+        else if (h.Post is { } np && h.Kind == HistoryKind.Unfavourite && _sites[np.Site].CanFavourite)
+            acts.Children.Add(Ui.IconBtn("\uEB51", () => _ = FavouriteAsync(new() { np }).ContinueWith(_ => FillHistory(), TaskScheduler.FromCurrentSynchronizationContext()), "Favourite it again on " + Sites.Name(np.Site)));
         if (h.Post is { } pp) acts.Children.Add(Ui.IconBtn("\uE774", () => OpenPath(pp.PageUrl), "Open on " + Sites.Name(pp.Site)));
         acts.Children.Add(Ui.IconBtn("\uE711", () => { long id = h.Id; Task.Run(() => _db.DeleteHistory(id)).ContinueWith(_ => FillHistory(), TaskScheduler.FromCurrentSynchronizationContext()); }, "Remove from the history"));
         DockPanel.SetDock(acts, Dock.Right); row.Children.Add(acts);
