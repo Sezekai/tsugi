@@ -272,10 +272,24 @@ public partial class MainWindow
             _db.SaveCategory(c); cats.Add(c);
             return c.Id;
         }
-        int saved = 0, renamed = 0;
+        int saved = 0, renamed = 0, merged = 0;
+        // a search you already have (the same tags) isn't saved twice: its labels join the saved tag you have
+        var have = _searches.Select(x => (x, keys: x.CanonicalTags())).Where(t => t.keys.Count > 0).ToList();
+        var savedNow = new List<(SavedSearch s, HashSet<string> keys)>();
         foreach (var r in rows)
         {
             var s = ToSaved(r);
+            var keys = s.CanonicalTags();
+            var same = keys.Count == 0 ? null : have.Concat(savedNow).FirstOrDefault(t => t.keys.SetEquals(keys)).Item1;
+            if (same is not null)
+            {
+                bool changed = false;
+                if (_labelsAsCategories) foreach (var l in r.S.Labels.Where(l => l.Trim().Length > 0)) changed |= same.Categories.Add(CategoryFor(l.Trim()));
+                if (_importCategory > 0) changed |= same.Categories.Add(_importCategory);
+                if (changed) _db.SaveSearch(same);
+                merged++;
+                continue;
+            }
             string baseName = s.Name; int n = 2;
             while (names.Contains(s.Name)) { s.Name = $"{baseName} ({n++})"; }
             if (s.Name != baseName) renamed++;
@@ -283,12 +297,13 @@ public partial class MainWindow
             if (_labelsAsCategories) foreach (var l in r.S.Labels.Where(l => l.Trim().Length > 0)) s.Categories.Add(CategoryFor(l.Trim()));
             if (_importCategory > 0) s.Categories.Add(_importCategory);
             _db.SaveSearch(s);
+            savedNow.Add((s, keys));
             saved++;
         }
         _imports.RemoveAll(r => r.Tick);
         RefreshSearches();
         _indexer.CheckAll(_searches, TimeSpan.FromDays(Math.Max(1, _settings.FullRefreshDays)));
-        string msg = $"Saved {saved:N0} saved tags" + (renamed > 0 ? $" ({renamed} renamed with a number, as their name was taken)" : "") + ". They're being indexed in the background.";
+        string msg = $"Saved {saved:N0} saved tags" + (renamed > 0 ? $" ({renamed} renamed with a number, as their name was taken)" : "") + (merged > 0 ? $"; {merged:N0} you already had were left as they are (their labels added as collections)" : "") + ". They're being indexed in the background.";
         _lastResult = msg; Toast(msg);
         AppLog.Info(msg);
         ShowImport();

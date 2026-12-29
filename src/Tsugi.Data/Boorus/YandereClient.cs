@@ -20,11 +20,11 @@ public sealed class YandereClient : SiteClient
         using var doc = await GetJson($"{Base}/post.json?api_version=2&include_tags=1&limit={Limit}&tags={Net.Enc(q)}", ct);
         var root = doc.RootElement;
         var kinds = new Dictionary<string, TagKind>();
-        if (root.TryGetProperty("tags", out var tg) && tg.ValueKind == JsonValueKind.Object)
+        if (root.TryProp("tags", out var tg) && tg.ValueKind == JsonValueKind.Object)
             foreach (var kv in tg.EnumerateObject()) kinds[kv.Name] = KindOf(kv.Value.GetString() ?? "");
         var posts = new List<Post>();
-        if (root.TryGetProperty("posts", out var arr) && arr.ValueKind == JsonValueKind.Array)
-            foreach (var e in arr.EnumerateArray()) if (Parse(e, kinds) is { } p) posts.Add(p);
+        if (root.TryProp("posts", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            foreach (var e in arr.Items()) if (Parse(e, kinds) is { } p) posts.Add(p);
         int n = arr.ValueKind == JsonValueKind.Array ? arr.GetArrayLength() : 0;
         long min = posts.Count > 0 ? posts.Min(p => p.Id) : 0;
         return new SearchPage(posts, n >= Limit && min > 0 ? min.ToString(CultureInfo.InvariantCulture) : null);
@@ -79,7 +79,7 @@ public sealed class YandereClient : SiteClient
         string t = TagText.ToSnake(text);
         if (t.Length == 0) return new();
         using var doc = await GetJson($"{Base}/tag.json?name={Net.Enc(t)}*&order=count&limit=12", ct);
-        return doc.RootElement.EnumerateArray().Select(e => new TagHit(e.Str("name"), e.Int("count"), e.Int("type") switch
+        return doc.RootElement.Items().Select(e => new TagHit(e.Str("name"), e.Int("count"), e.Int("type") switch
         {
             1 => TagKind.Artist, 3 => TagKind.Copyright, 4 => TagKind.Character, 5 => TagKind.Artist, 6 => TagKind.Meta, _ => TagKind.General,
         })).ToList();
@@ -88,13 +88,13 @@ public sealed class YandereClient : SiteClient
     public override async Task<List<Comment>> CommentsAsync(long id, CancellationToken ct)
     {
         using var doc = await GetJson($"{Base}/comment.json?post_id={id}", ct);
-        return doc.RootElement.EnumerateArray().Select(e => new Comment(e.Str("creator").Replace('_', ' '), Utc(e.Str("created_at")), e.Str("body"), null)).OrderBy(c => c.CreatedUtc).ToList();
+        return doc.RootElement.Items().Select(e => new Comment(e.Str("creator").Replace('_', ' '), Utc(e.Str("created_at")), e.Str("body"), null)).OrderBy(c => c.CreatedUtc).ToList();
     }
 
     public override async Task<List<Note>> NotesAsync(long id, CancellationToken ct)
     {
         using var doc = await GetJson($"{Base}/note.json?post_id={id}", ct);
-        return doc.RootElement.EnumerateArray().Where(e => e.Str("is_active") != "false")
+        return doc.RootElement.Items().Where(e => e.Str("is_active") != "false")
             .Select(e => new Note(e.Int("x"), e.Int("y"), e.Int("width"), e.Int("height"), e.Str("body"))).ToList();
     }
 
@@ -102,12 +102,12 @@ public sealed class YandereClient : SiteClient
     {
         using var doc = await GetJson($"{Base}/post.json?api_version=2&include_pools=1&limit=1&tags=id:{id}", ct);
         var res = new List<PoolInfo>();
-        if (!doc.RootElement.TryGetProperty("pools", out var pools) || pools.ValueKind != JsonValueKind.Array) return res;
-        foreach (var pl in pools.EnumerateArray())
+        if (!doc.RootElement.TryProp("pools", out var pools) || pools.ValueKind != JsonValueKind.Array) return res;
+        foreach (var pl in pools.Items())
         {
             long pid = pl.Long("id");
             using var d2 = await GetJson($"{Base}/post.json?limit=200&tags=pool:{pid}", ct);
-            var ids = d2.RootElement.EnumerateArray().Select(x => x.Long("id")).ToArray();
+            var ids = d2.RootElement.Items().Select(x => x.Long("id")).ToArray();
             res.Add(new PoolInfo(Site.Yandere, pid, pl.Str("name").Replace('_', ' '), ids));
         }
         return res;

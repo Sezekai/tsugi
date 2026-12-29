@@ -26,10 +26,10 @@ public sealed class GelbooruClient : SiteClient
         if (cursor is { Length: > 0 }) q += " id:<" + cursor;
         using var doc = await GetJson($"{Base}?page=dapi&s=post&q=index&json=1&limit={Limit}&tags={Net.Enc(q)}{Auth}", ct);
         var root = doc.RootElement;
-        int? total = root.TryGetProperty("@attributes", out var at) ? at.IntOrNull("count") : null;
+        int? total = root.TryProp("@attributes", out var at) ? at.IntOrNull("count") : null;
         var posts = new List<Post>();
-        if (root.TryGetProperty("post", out var arr) && arr.ValueKind == JsonValueKind.Array)
-            foreach (var e in arr.EnumerateArray()) if (Parse(e) is { } p) posts.Add(p);
+        if (root.TryProp("post", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            foreach (var e in arr.Items()) if (Parse(e) is { } p) posts.Add(p);
         long min = posts.Count > 0 ? posts.Min(p => p.Id) : 0;
         return new SearchPage(posts, posts.Count >= Limit ? min.ToString(CultureInfo.InvariantCulture) : null, cursor is null ? total : null);
     }
@@ -98,8 +98,8 @@ public sealed class GelbooruClient : SiteClient
         {
             var chunk = unknown.Skip(i).Take(80).ToList();
             using var doc = await GetJson($"{Base}?page=dapi&s=tag&q=index&json=1&limit=100&names={Net.Enc(string.Join(' ', chunk))}{Auth}", ct);
-            if (doc.RootElement.TryGetProperty("tag", out var arr) && arr.ValueKind == JsonValueKind.Array)
-                foreach (var e in arr.EnumerateArray()) Kinds[e.Str("name")] = Kind(e.Int("type"));
+            if (doc.RootElement.TryProp("tag", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                foreach (var e in arr.Items()) Kinds[e.Str("name")] = Kind(e.Int("type"));
             foreach (var t in chunk) Kinds.TryAdd(t, TagKind.General);
         }
         ApplyKinds(p);
@@ -112,7 +112,7 @@ public sealed class GelbooruClient : SiteClient
     public override async Task<int?> CountAsync(string query, CancellationToken ct)
     {
         using var doc = await GetJson($"{Base}?page=dapi&s=post&q=index&json=1&limit=0&tags={Net.Enc(query)}{Auth}", ct);
-        return doc.RootElement.TryGetProperty("@attributes", out var at) ? at.IntOrNull("count") : null;
+        return doc.RootElement.TryProp("@attributes", out var at) ? at.IntOrNull("count") : null;
     }
 
     public override async Task<List<TagHit>> SuggestAsync(string text, CancellationToken ct)
@@ -120,8 +120,8 @@ public sealed class GelbooruClient : SiteClient
         string t = TagText.ToSnake(text);
         if (t.Length == 0) return new();
         using var doc = await GetJson($"{Base}?page=dapi&s=tag&q=index&json=1&limit=12&orderby=count&name_pattern={Net.Enc(t)}%25{Auth}", ct);
-        if (!doc.RootElement.TryGetProperty("tag", out var arr) || arr.ValueKind != JsonValueKind.Array) return new();
-        return arr.EnumerateArray().Select(e => new TagHit(e.Str("name"), e.Int("count"), Kind(e.Int("type")))).ToList();
+        if (!doc.RootElement.TryProp("tag", out var arr) || arr.ValueKind != JsonValueKind.Array) return new();
+        return arr.Items().Select(e => new TagHit(e.Str("name"), e.Int("count"), Kind(e.Int("type")))).ToList();
     }
 
     public override async Task<List<Comment>> CommentsAsync(long id, CancellationToken ct)

@@ -16,7 +16,7 @@ namespace Tsugi.App;
 public partial class MainWindow
 {
     private readonly HashSet<long> _mgCats = new(), _mgTags = new();
-    private long? _mgFilter;                 // a collection's id; -1 = in no collection; null = every saved tag
+    private long? _mgFilter;                 // a collection's id; -1 = in no collection; -2 = the same tags as another; null = every saved tag
     private string _mgFind = "";
     private VList? _mgCatList, _mgTagList;
     private TextBlock? _mgTagCount, _mgCatCount;
@@ -69,7 +69,22 @@ public partial class MainWindow
         FillManage();
     }
 
-    private IEnumerable<SavedSearch> ManagedTags() => _searches
+    private static string TagKey(SavedSearch s) => string.Join(" ", s.CanonicalTags().OrderBy(x => x, StringComparer.Ordinal));
+
+    /// <summary>Saved tags with the same tags as another, grouped; the first of each group is the one to keep (no "(2)" on its
+    /// name, the oldest).</summary>
+    private List<List<SavedSearch>> DuplicateGroups() => _searches.Where(s => s.CanonicalTags().Count > 0).GroupBy(TagKey).Where(g => g.Count() > 1)
+        .Select(g => g.OrderBy(x => System.Text.RegularExpressions.Regex.IsMatch(x.Name, @" \(\d+\)$") ? 1 : 0).ThenBy(x => x.CreatedUtc).ThenBy(x => x.Id).ToList()).ToList();
+
+    private IEnumerable<SavedSearch> ManagedTags()
+    {
+        if (_mgFilter == -2)
+            return DuplicateGroups().OrderBy(g => g[0].Name, StringComparer.OrdinalIgnoreCase).SelectMany(g => g)
+                .Where(s => _mgFind.Length == 0 || s.Name.Contains(_mgFind, StringComparison.OrdinalIgnoreCase));
+        return ManagedTagsPlain();
+    }
+
+    private IEnumerable<SavedSearch> ManagedTagsPlain() => _searches
         .Where(s => _mgFilter is null || (_mgFilter == -1 ? s.Categories.Count == 0 : s.Categories.Contains(_mgFilter.Value)))
         .Where(s => _mgFind.Length == 0 || s.Name.Contains(_mgFind, StringComparison.OrdinalIgnoreCase) || s.Queries.Values.SelectMany(x => x).Any(x => x.Contains(_mgFind, StringComparison.OrdinalIgnoreCase)))
         .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase);
@@ -81,12 +96,15 @@ public partial class MainWindow
         _mgTags.IntersectWith(_searches.Select(s => s.Id));
 
         // collections: "every saved tag" and "in no collection" as filters, then each collection
+        int dupCount = DuplicateGroups().Sum(g => g.Count);
         var catRows = new List<object> { "all", "none" };
+        if (dupCount > 0 || _mgFilter == -2) catRows.Add("dups");
         catRows.AddRange(_categories);
         _mgCatList.Set(catRows, o => o switch
         {
             "all" => FilterRow("Every saved tag", _searches.Count, _mgFilter is null, () => { _mgFilter = null; FillManage(); }),
             "none" => FilterRow("In no collection", _searches.Count(s => s.Categories.Count == 0), _mgFilter == -1, () => { _mgFilter = -1; FillManage(); }),
+            "dups" => FilterRow("Same tags as another", dupCount, _mgFilter == -2, () => { _mgFilter = -2; FillManage(); }),
             Category c => CatRow(c),
             _ => new Border(),
         });
@@ -94,7 +112,7 @@ public partial class MainWindow
 
         var tags = ManagedTags().ToList();
         _mgTagList.Set(tags.Count == 0 ? new List<object> { "empty" } : tags.Cast<object>().ToList(), o => o is SavedSearch s ? TagRow(s) : Ui.Note("No saved tags here."));
-        string where = _mgFilter is null ? "" : _mgFilter == -1 ? " in no collection" : $" in {_categories.FirstOrDefault(c => c.Id == _mgFilter)?.Name}";
+        string where = _mgFilter is null ? "" : _mgFilter == -1 ? " in no collection" : _mgFilter == -2 ? " with the same tags as another (each first one is the one to keep)" : $" in {_categories.FirstOrDefault(c => c.Id == _mgFilter)?.Name}";
         _mgTagCount!.Text = $"{tags.Count:N0} saved tags{where}" + (_mgTags.Count > 0 ? $" · {_mgTags.Count:N0} ticked" : "");
         BuildManageBars(tags);
     }
@@ -114,6 +132,12 @@ public partial class MainWindow
         void TagBtn(string label, Action a, string? style = null, string? tip = null) { var b = Ui.Btn(label, a, style, tip); b.Margin = new Thickness(0, 0, 6, 0); _mgTagBar.Children.Add(b); }
         bool allShown = shownTags.Count > 0 && shownTags.All(s => _mgTags.Contains(s.Id));
         TagBtn(allShown ? "Untick these" : "Tick all shown", () => { if (allShown) _mgTags.ExceptWith(shownTags.Select(s => s.Id)); else _mgTags.UnionWith(shownTags.Select(s => s.Id)); FillManage(); }, "Ghost");
+        if (_mgFilter == -2)
+            TagBtn("Tick the copies", () =>
+            {
+                foreach (var g in DuplicateGroups()) _mgTags.UnionWith(g.Skip(1).Select(x => x.Id));
+                FillManage();
+            }, "Outline", "Ticks every copy, leaving the first of each (no number on its name, the oldest). Delete them and their collections join the one kept.");
         if (_mgTags.Count == 0) return;
         TagBtn("Add to collection ▾", () => CollectionPicker(_mgTagBar.Children[^1] as FrameworkElement, add: true), "Outline", "Put the ticked saved tags in a collection (they stay in their others)");
         TagBtn("Take out of ▾", () => CollectionPicker(_mgTagBar.Children[^1] as FrameworkElement, add: false), "Outline", "Take the ticked saved tags out of a collection");
@@ -183,6 +207,11 @@ public partial class MainWindow
         if (tags.Count == 0) return;
         string names = string.Join(", ", tags.Take(6).Select(s => s.Name)) + (tags.Count > 6 ? $" and {tags.Count - 6} more" : "");
         if (!Dialog.Ask(this, $"Delete {Human.Count(tags.Count, "saved tag", "saved tags")}?", names + ".\n\nTheir searches and Tsugi's index of their posts are forgotten. Nothing on the sites or on your PC changes, and downloaded files stay where they are.", "Delete", true)) return;
+        // a copy's collections go to the saved tag with the same tags that stays
+        var gone = tags.Select(t => t.Id).ToHashSet();
+        foreach (var t in tags)
+            if (_searches.FirstOrDefault(k => !gone.Contains(k.Id) && TagKey(k) == TagKey(t) && TagKey(t).Length > 0) is { } keep && t.Categories.Any(c => !keep.Categories.Contains(c)))
+            { keep.Categories.UnionWith(t.Categories); _db.SaveSearch(keep); }
         foreach (var s in tags) _db.DeleteSearch(s.Id);
         AppLog.Info($"Saved tags deleted: {names}");
         _mgTags.Clear();

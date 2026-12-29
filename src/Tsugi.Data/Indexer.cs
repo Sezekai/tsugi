@@ -82,7 +82,7 @@ public sealed class Indexer
         _ = Task.Run(async () =>
         {
             try { await Run(next.search, next.full); }
-            catch (Exception e) { AppLog.Error("Indexing stopped: " + e.Message); }
+            catch (Exception e) { AppLog.Error($"Indexing {Current?.Name ?? "a saved tag"} stopped: {e.Message} (the others carry on)."); AppLog.Crash(e, "indexing"); }
             finally
             {
                 lock (_lock) _running = false;

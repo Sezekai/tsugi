@@ -38,8 +38,8 @@ public sealed class ZerochanClient : SiteClient
         catch (JsonException) { return new SearchPage(new(), null, 0); }       // no such tag: Zerochan answers with a web page
         using var _ = doc;
         var posts = new List<Post>();
-        if (doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
-            foreach (var e in items.EnumerateArray()) posts.Add(Parse(e));
+        if (doc.RootElement.TryProp("items", out var items) && items.ValueKind == JsonValueKind.Array)
+            foreach (var e in items.Items()) posts.Add(Parse(e));
         return new SearchPage(posts, posts.Count >= Limit ? (page + 1).ToString() : null);
     }
 
@@ -128,7 +128,7 @@ public sealed class ZerochanClient : SiteClient
     {
         long id = e.Long("id");
         string primary = e.Str("tag");
-        var tags = e.TryGetProperty("tags", out var t) && t.ValueKind == JsonValueKind.Array ? t.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToArray() : Array.Empty<string>();
+        var tags = e.TryProp("tags", out var t) && t.ValueKind == JsonValueKind.Array ? t.Items().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToArray() : Array.Empty<string>();
         string sample = primary.Length > 0 ? $"https://s1.zerochan.net/{Uri.EscapeDataString(Dots(primary)).Replace("%2E", ".")}.600.{id}.jpg" : "";
         return new Post
         {
@@ -161,8 +161,8 @@ public sealed class ZerochanClient : SiteClient
         if (e.Str("large") is { Length: > 0 } large) p.SampleUrl = large;
         if (e.Str("primary") is { Length: > 0 } pri) p.PrimaryTag = pri;
         if (e.Int("width") > 0) { p.Width = e.Int("width"); p.Height = e.Int("height"); }
-        if (p.Tags.Length <= 1 && e.TryGetProperty("tags", out var tg) && tg.ValueKind == JsonValueKind.Array)
-            p.Tags = tg.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToArray();
+        if (p.Tags.Length <= 1 && e.TryProp("tags", out var tg) && tg.ValueKind == JsonValueKind.Array)
+            p.Tags = tg.Items().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToArray();
         if (p.Source.Length == 0) p.Source = e.Str("source");
         return p;
     }
@@ -180,8 +180,8 @@ public sealed class ZerochanClient : SiteClient
         if (text.Trim().Length < 2) return new();
         string body = await GetText($"{Base}/suggest?json&q={Net.Enc(TagText.ToTitle(text))}&limit=12", ct);
         using var doc = Net.ParseLenient(body);
-        if (!doc.RootElement.TryGetProperty("suggestions", out var arr) || arr.ValueKind != JsonValueKind.Array) return new();
-        return arr.EnumerateArray().Select(e => new TagHit(e.Str("value"), e.Int("total"), KindOf(e.Str("type")))).ToList();
+        if (!doc.RootElement.TryProp("suggestions", out var arr) || arr.ValueKind != JsonValueKind.Array) return new();
+        return arr.Items().Select(e => new TagHit(e.Str("value"), e.Int("total"), KindOf(e.Str("type")))).ToList();
     }
 
     public static TagKind KindOf(string type) => type.ToLowerInvariant() switch

@@ -30,8 +30,8 @@ public static class Importers
         if (t.StartsWith("<!DOCTYPE NETSCAPE-Bookmark-file", StringComparison.OrdinalIgnoreCase) || t.StartsWith("<", StringComparison.Ordinal)) return FirefoxHtml(text);
         using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { AllowTrailingCommas = true });
         var root = doc.RootElement;
-        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out _) && (root.TryGetProperty("exportVersion", out _) || root.TryGetProperty("version", out _))) return Boorusama(root);
-        if (root.ValueKind == JsonValueKind.Object && (root.TryGetProperty("children", out _) || root.Str("type") == "text/x-moz-place-container")) return FirefoxJson(root);
+        if (root.ValueKind == JsonValueKind.Object && root.TryProp("data", out _) && (root.TryProp("exportVersion", out _) || root.TryProp("version", out _))) return Boorusama(root);
+        if (root.ValueKind == JsonValueKind.Object && (root.TryProp("children", out _) || root.Str("type") == "text/x-moz-place-container")) return FirefoxJson(root);
         throw new InvalidDataException("This file isn't a Firefox bookmarks export or a Boorusama backup Tsugi knows.");
     }
 
@@ -44,7 +44,7 @@ public static class Importers
         {
             using var ms = man.Open();
             using var md = JsonDocument.Parse(ms);
-            if (md.RootElement.TryGetProperty("sourceFiles", out var sf) && sf.ValueKind == JsonValueKind.Object) want = sf.Str("favorite_tags");
+            if (md.RootElement.TryProp("sourceFiles", out var sf) && sf.ValueKind == JsonValueKind.Object) want = sf.Str("favorite_tags");
         }
         var entry = (want is { Length: > 0 } ? z.GetEntry(want) : null)
             ?? z.Entries.FirstOrDefault(e => e.Name.Contains("favorite_tags", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
@@ -87,7 +87,7 @@ public static class Importers
         {
             string type = e.Str("type");
             if (type == "text/x-moz-place" && e.Str("uri") is { Length: > 0 } uri) AddLink(res, uri, e.Str("title"), folder);
-            if (e.TryGetProperty("children", out var ch) && ch.ValueKind == JsonValueKind.Array)
+            if (e.TryProp("children", out var ch) && ch.ValueKind == JsonValueKind.Array)
             {
                 string? f = type == "text/x-moz-place-container" && e.Str("title") is { Length: > 0 } t ? t : folder;
                 foreach (var c in ch.EnumerateArray()) Walk(c, f);
@@ -132,12 +132,12 @@ public static class Importers
     public static ImportResult Boorusama(JsonElement root)
     {
         var res = new ImportResult();
-        if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return res;
+        if (!root.TryProp("data", out var data) || data.ValueKind != JsonValueKind.Array) return res;
         foreach (var e in data.EnumerateArray())
         {
             // newer backups (4.7+) keep the tags as a list, next to the name; the site is given when the tag is for one site only
             string q = e.Str("query") is { Length: > 0 } qq ? qq : "";
-            if (q.Length == 0 && e.TryGetProperty("tags", out var tg) && tg.ValueKind == JsonValueKind.Array)
+            if (q.Length == 0 && e.TryProp("tags", out var tg) && tg.ValueKind == JsonValueKind.Array)
                 q = string.Join(' ', tg.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() : null).Where(x => !string.IsNullOrWhiteSpace(x)));
             if (q.Length == 0) q = e.Str("name");
             if (q.Trim().Length == 0) continue;
@@ -150,7 +150,7 @@ public static class Importers
             s.Source = "Boorusama backup";
             s.Title = e.Str("name") is { Length: > 0 } nm ? nm : q;
             foreach (var key in new[] { "labels", "collections" })
-                if (e.TryGetProperty(key, out var l) && l.ValueKind == JsonValueKind.Array)
+                if (e.TryProp(key, out var l) && l.ValueKind == JsonValueKind.Array)
                     foreach (var x in l.EnumerateArray())
                     {
                         string? lab = x.ValueKind == JsonValueKind.String ? x.GetString() : x.ValueKind == JsonValueKind.Object ? x.Str("name") : null;

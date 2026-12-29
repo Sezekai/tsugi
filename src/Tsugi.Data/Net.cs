@@ -238,6 +238,17 @@ public static class Net
 
     // ---- small JSON helpers that cope with numbers written as strings ----
 
+    /// <summary>TryGetProperty that's safe on anything (a site sometimes sends null where an object belongs) and treats a null
+    /// value as missing.</summary>
+    public static bool TryProp(this JsonElement e, string name, out JsonElement value)
+    {
+        value = default;
+        return e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out value) && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
+    }
+
+    /// <summary>The items of a list, or none when the site sent something else (an error object, null).</summary>
+    public static IEnumerable<JsonElement> Items(this JsonElement e) => e.ValueKind == JsonValueKind.Array ? e.EnumerateArray() : Enumerable.Empty<JsonElement>();
+
     public static string Str(this JsonElement e, string name)
     {
         if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v)) return "";

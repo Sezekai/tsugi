@@ -19,7 +19,7 @@ public sealed class DanbooruClient : SiteClient
         using var doc = await GetJson(url, ct);
         var posts = new List<Post>();
         int hidden = 0; long min = long.MaxValue;
-        foreach (var e in doc.RootElement.EnumerateArray())
+        foreach (var e in doc.RootElement.Items())
         {
             long id = e.Long("id");
             if (id > 0) min = Math.Min(min, id);
@@ -65,11 +65,11 @@ public sealed class DanbooruClient : SiteClient
             HasComments = e.Str("last_commented_at").Length > 0,
             Uploader = e.Str("uploader_id"),
         };
-        if (e.TryGetProperty("media_asset", out var ma) && ma.ValueKind == JsonValueKind.Object)
+        if (e.TryProp("media_asset", out var ma) && ma.ValueKind == JsonValueKind.Object)
         {
             p.Duration = ma.Dbl("duration");
-            if (ma.TryGetProperty("variants", out var vs) && vs.ValueKind == JsonValueKind.Array)
-                foreach (var v in vs.EnumerateArray())
+            if (ma.TryProp("variants", out var vs) && vs.ValueKind == JsonValueKind.Array)
+                foreach (var v in vs.Items())
                     if (v.Str("type") == "360x360") p.PreviewUrl = v.Str("url");
                     else if (v.Str("type") == "720x720" && p.PreviewUrl.Length == 0) p.PreviewUrl = v.Str("url");
         }
@@ -81,7 +81,7 @@ public sealed class DanbooruClient : SiteClient
     public override async Task<int?> CountAsync(string query, CancellationToken ct)
     {
         using var doc = await GetJson($"{Base}/counts/posts.json?tags={Net.Enc(query)}{Auth}", ct);
-        return doc.RootElement.TryGetProperty("counts", out var c) ? c.IntOrNull("posts") : null;
+        return doc.RootElement.TryProp("counts", out var c) ? c.IntOrNull("posts") : null;
     }
 
     public override async Task<List<TagHit>> SuggestAsync(string text, CancellationToken ct)
@@ -89,7 +89,7 @@ public sealed class DanbooruClient : SiteClient
         string t = TagText.ToSnake(text);
         if (t.Length == 0) return new();
         using var doc = await GetJson($"{Base}/tags.json?search%5Bname_or_alias_matches%5D={Net.Enc(t)}*&search%5Border%5D=count&search%5Bhide_empty%5D=true&limit=12&only=name,post_count,category{Auth}", ct);
-        return doc.RootElement.EnumerateArray().Select(e => new TagHit(e.Str("name"), e.Int("post_count"), Kind(e.Int("category")))).ToList();
+        return doc.RootElement.Items().Select(e => new TagHit(e.Str("name"), e.Int("post_count"), Kind(e.Int("category")))).ToList();
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> TagCounts = new();
@@ -103,7 +103,7 @@ public sealed class DanbooruClient : SiteClient
         {
             string names = string.Join(",", need.Skip(i).Take(50));
             using var doc = await GetJson($"{Base}/tags.json?search%5Bname_comma%5D={Net.Enc(names)}&only=name,post_count&limit=100{Auth}", ct);
-            foreach (var e in doc.RootElement.EnumerateArray()) TagCounts[e.Str("name")] = e.Long("post_count");
+            foreach (var e in doc.RootElement.Items()) TagCounts[e.Str("name")] = e.Long("post_count");
         }
         long Count(string t) => TagCounts.TryGetValue(t, out long n) ? n : 0;
         p.Characters = p.Characters.OrderByDescending(Count).ToArray();
@@ -117,10 +117,10 @@ public sealed class DanbooruClient : SiteClient
     {
         using var doc = await GetJson($"{Base}/comments.json?search%5Bpost_id%5D={id}&group_by=comment&limit=200&only=id,body,created_at,score,is_deleted,creator%5Bname%5D{Auth}", ct);
         var l = new List<Comment>();
-        foreach (var e in doc.RootElement.EnumerateArray())
+        foreach (var e in doc.RootElement.Items())
         {
             if (e.Bool("is_deleted")) continue;
-            string who = e.TryGetProperty("creator", out var c) ? c.Str("name") : "";
+            string who = e.TryProp("creator", out var c) ? c.Str("name") : "";
             l.Add(new Comment(who.Replace('_', ' '), Utc(e.Str("created_at")), e.Str("body"), e.IntOrNull("score")));
         }
         return l.OrderBy(c => c.CreatedUtc).ToList();
@@ -129,24 +129,24 @@ public sealed class DanbooruClient : SiteClient
     public override async Task<List<Note>> NotesAsync(long id, CancellationToken ct)
     {
         using var doc = await GetJson($"{Base}/notes.json?search%5Bpost_id%5D={id}&search%5Bis_active%5D=true&limit=200&only=x,y,width,height,body{Auth}", ct);
-        return doc.RootElement.EnumerateArray().Select(e => new Note(e.Int("x"), e.Int("y"), e.Int("width"), e.Int("height"), e.Str("body"))).ToList();
+        return doc.RootElement.Items().Select(e => new Note(e.Int("x"), e.Int("y"), e.Int("width"), e.Int("height"), e.Str("body"))).ToList();
     }
 
     public override async Task<List<PoolInfo>> PoolsAsync(long id, CancellationToken ct)
     {
         using var doc = await GetJson($"{Base}/pools.json?search%5Bpost_ids_include_all%5D={id}&only=id,name,post_ids{Auth}", ct);
-        return doc.RootElement.EnumerateArray().Select(e => new PoolInfo(Site.Danbooru, e.Long("id"), e.Str("name").Replace('_', ' '),
-            e.TryGetProperty("post_ids", out var ids) ? ids.EnumerateArray().Select(x => x.GetInt64()).ToArray() : Array.Empty<long>())).ToList();
+        return doc.RootElement.Items().Select(e => new PoolInfo(Site.Danbooru, e.Long("id"), e.Str("name").Replace('_', ' '),
+            e.TryProp("post_ids", out var ids) ? ids.Items().Select(x => x.GetInt64()).ToArray() : Array.Empty<long>())).ToList();
     }
 
     public override async Task<ArtistInfo?> ArtistAsync(string tag, CancellationToken ct)
     {
         using var doc = await GetJson($"{Base}/artists.json?search%5Bname%5D={Net.Enc(TagText.ToSnake(tag))}&only=name,other_names,group_name,is_deleted,urls%5Burl,is_active%5D{Auth}", ct);
-        foreach (var e in doc.RootElement.EnumerateArray())
+        foreach (var e in doc.RootElement.Items())
         {
             if (e.Bool("is_deleted")) continue;
-            var names = e.TryGetProperty("other_names", out var on) ? on.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToArray() : Array.Empty<string>();
-            var urls = e.TryGetProperty("urls", out var us) ? us.EnumerateArray().Where(u => u.Bool("is_active")).Select(u => u.Str("url")).ToArray() : Array.Empty<string>();
+            var names = e.TryProp("other_names", out var on) ? on.Items().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToArray() : Array.Empty<string>();
+            var urls = e.TryProp("urls", out var us) ? us.Items().Where(u => u.Bool("is_active")).Select(u => u.Str("url")).ToArray() : Array.Empty<string>();
             return new ArtistInfo(e.Str("name"), names, urls, e.Str("group_name") is { Length: > 0 } g ? g : null);
         }
         return null;
@@ -156,7 +156,7 @@ public sealed class DanbooruClient : SiteClient
     public async Task<string?> ArtistByAnyNameAsync(string name, CancellationToken ct)
     {
         using var doc = await GetJson($"{Base}/artists.json?search%5Bany_name_matches%5D={Net.Enc(name)}&search%5Bis_deleted%5D=false&search%5Border%5D=post_count&limit=1&only=name{Auth}", ct);
-        foreach (var e in doc.RootElement.EnumerateArray()) return e.Str("name");
+        foreach (var e in doc.RootElement.Items()) return e.Str("name");
         return null;
     }
 
@@ -168,10 +168,10 @@ public sealed class DanbooruClient : SiteClient
         {
             using var doc = await GetJson($"{Base}/saved_searches.json?limit=1000&page={page}{Auth}", ct);
             int n = 0;
-            foreach (var e in doc.RootElement.EnumerateArray())
+            foreach (var e in doc.RootElement.Items())
             {
                 n++;
-                var labels = e.TryGetProperty("labels", out var l) ? l.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToArray() : Array.Empty<string>();
+                var labels = e.TryProp("labels", out var l) ? l.Items().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToArray() : Array.Empty<string>();
                 all.Add(new RemoteSearch(Site.Danbooru, e.Str("query"), labels));
             }
             if (n < 1000) break;
