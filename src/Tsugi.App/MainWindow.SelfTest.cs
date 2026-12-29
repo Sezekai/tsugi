@@ -114,6 +114,20 @@ public partial class MainWindow
             ShowScreen("History"); await Task.Delay(1500); Shot("18-history");
             ShowScreen("Manage"); _mgTags.Add(_searches.First().Id); FillManage(); await Task.Delay(1200); Shot("24-manage");
             _mgTags.Clear();
+            ShowScreen("Browse"); await Task.Delay(600);
+            OnExpandCollections(this, new RoutedEventArgs()); await Task.Delay(1000);
+            if (Application.Current.Windows.OfType<Window>().LastOrDefault(x => x.Title == "Collections") is { } cw) { Shot("25-collections-window", (FrameworkElement)cw.Content); cw.Close(); }
+            else AppLog.Error("Self-test: the collections window didn't open.");
+            OnExpandTags(this, new RoutedEventArgs()); await Task.Delay(1000);
+            if (Application.Current.Windows.OfType<Window>().LastOrDefault(x => x.Title == "Saved tags") is { } tw) { Shot("26-saved-tags-window", (FrameworkElement)tw.Content); tw.Close(); }
+            else AppLog.Error("Self-test: the saved tags window didn't open.");
+            if (_categories.Count > 0)
+            {
+                OpenCategory(_categories[0]); await Task.Delay(1500);
+                if (SideCatChip.Visibility != Visibility.Visible) AppLog.Error("Self-test: opening a collection didn't narrow the saved tags list.");
+                Shot("27-sidebar-collection", Side);
+                SetSideCat(0);
+            }
             ShowScreen("Browse");
             ToggleKeys(); await Task.Delay(600); Shot("15-keys"); ToggleKeys();
             // every built-in theme, on a saved tag

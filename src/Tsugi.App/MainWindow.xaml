@@ -87,9 +87,15 @@
                                 <DockPanel Margin="0,0,0,8">
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE710;" FontSize="13" Width="26" Height="24" Click="OnNewCategory" ToolTip="New collection" Margin="0,0,-6,0"/>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE762;" FontSize="13" Width="26" Height="24" Click="OnManage" ToolTip="Manage collections and saved tags: tick many, then delete, add to collections…"/>
-                                    <TextBlock x:Name="CollectionsLabel" Style="{StaticResource Label}" Text="COLLECTIONS"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE740;" FontSize="12" Width="26" Height="24" Click="OnExpandCollections" ToolTip="Open the collections in a big window: collections on the left, their saved tags on the right"/>
+                                    <Button x:Name="CollectionsToggle" Style="{StaticResource Ghost}" Padding="0" HorizontalAlignment="Left" Click="OnToggleCollections" ToolTip="Show or hide the collections" Background="Transparent">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock x:Name="CollectionsChevron" Text="&#xE70D;" FontFamily="{DynamicResource IconFont}" FontSize="9" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                                            <TextBlock x:Name="CollectionsLabel" Style="{StaticResource Label}" Text="COLLECTIONS"/>
+                                        </StackPanel>
+                                    </Button>
                                 </DockPanel>
-                                <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,0,-10,0" Padding="0,0,10,0">
+                                <ScrollViewer x:Name="CollectionsBox" MaxHeight="260" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,0,-10,0" Padding="0,0,10,0">
                                     <StackPanel x:Name="SideTop"/>
                                 </ScrollViewer>
                                 <Border x:Name="SideDivider" Height="1" Margin="0,16,0,18"/>
@@ -97,17 +103,40 @@
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8B5;" FontSize="13" Width="26" Height="24" Click="OnImportButton" ToolTip="Import searches (Danbooru, Firefox bookmarks, Boorusama)" Margin="0,0,-6,0"/>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8C8;" FontSize="13" Width="26" Height="24" Click="OnFindSimilar" ToolTip="Find similar saved tags"/>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE762;" FontSize="13" Width="26" Height="24" Click="OnManage" ToolTip="Manage collections and saved tags: tick many, then delete, add to collections…"/>
-                                    <TextBlock x:Name="SavedLabel" Style="{StaticResource Label}" Text="SAVED TAGS"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE740;" FontSize="12" Width="26" Height="24" Click="OnExpandTags" ToolTip="Open every saved tag in a big window, to sort, filter and pick from"/>
+                                    <Button x:Name="TagsToggle" Style="{StaticResource Ghost}" Padding="0" HorizontalAlignment="Left" Click="OnToggleTags" ToolTip="Show or hide the saved tags" Background="Transparent">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock x:Name="TagsChevron" Text="&#xE70D;" FontFamily="{DynamicResource IconFont}" FontSize="9" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                                            <TextBlock x:Name="SavedLabel" Style="{StaticResource Label}" Text="SAVED TAGS"/>
+                                        </StackPanel>
+                                    </Button>
                                 </DockPanel>
-                                <Grid Margin="0,0,0,6">
-                                    <TextBox x:Name="SideSearch" TextChanged="OnSideSearch" Padding="30,0,10,0" ToolTip="Find a saved tag"/>
-                                    <TextBlock Text="&#xE721;" FontFamily="{DynamicResource IconFont}" FontSize="12" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="12,1,0,0" IsHitTestVisible="False"/>
-                                    <TextBlock x:Name="SideHint" Text="Find a saved tag" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="31,0,0,0" IsHitTestVisible="False"/>
-                                </Grid>
+                                <StackPanel x:Name="TagsTools">
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button x:Name="SideCatBtn" DockPanel.Dock="Right" Style="{StaticResource Outline}" Click="OnSideCatPick" Margin="6,0,0,0" Padding="10,0" Height="34" ToolTip="Show only the saved tags in one collection">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE71C;" FontFamily="{DynamicResource IconFont}" FontSize="12" VerticalAlignment="Center"/>
+                                            <TextBlock Text=" ▾" FontSize="11" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Grid>
+                                        <TextBox x:Name="SideSearch" TextChanged="OnSideSearch" Padding="30,0,10,0" ToolTip="Find a saved tag"/>
+                                        <TextBlock Text="&#xE721;" FontFamily="{DynamicResource IconFont}" FontSize="12" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="12,1,0,0" IsHitTestVisible="False"/>
+                                        <TextBlock x:Name="SideHint" Text="Find a saved tag" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="31,0,0,0" IsHitTestVisible="False"/>
+                                    </Grid>
+                                </DockPanel>
+                                <Border x:Name="SideCatChip" Visibility="Collapsed" Background="{DynamicResource Raised}" CornerRadius="6" Padding="10,4,4,4" Margin="0,0,0,6" HorizontalAlignment="Left">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse x:Name="SideCatDot" Width="8" Height="8" Margin="0,1,7,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="SideCatName" VerticalAlignment="Center" FontSize="12.5" MaxWidth="170" TextTrimming="CharacterEllipsis"/>
+                                        <Button Style="{StaticResource Icon}" Content="&#xE711;" FontSize="10" Width="22" Height="22" Margin="4,0,0,0" Click="OnClearSideCat" ToolTip="Show every saved tag again"/>
+                                    </StackPanel>
+                                </Border>
                                 <DockPanel Margin="0,0,0,4">
                                     <Button x:Name="SideSortBtn" DockPanel.Dock="Right" Style="{StaticResource Link}" Click="OnSideSort" Height="26" FontSize="12" Margin="0,0,-10,0" ToolTip="Sort the saved tags"/>
                                     <TextBlock x:Name="SideCount" Foreground="{DynamicResource Faint}" FontSize="12" VerticalAlignment="Center"/>
                                 </DockPanel>
+                                </StackPanel>
                             </StackPanel>
                             <local:VList x:Name="SideList" Padding="0,0,10,0"/>
                         </DockPanel>

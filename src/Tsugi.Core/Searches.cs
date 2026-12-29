@@ -21,6 +21,8 @@ public sealed class SavedSearch
     public bool Pinned { get; set; }
     /// <summary>Too big to keep in the index: works like a normal search.</summary>
     public bool LiveOnly { get; set; }
+    /// <summary>Left out of the All saved tags view (still in its collections and the list).</summary>
+    public bool HideFromAll { get; set; }
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     /// <summary>Where it was imported from, if it was ("Danbooru saved search", "Firefox bookmark: …").</summary>
     public string Origin { get; set; } = "";

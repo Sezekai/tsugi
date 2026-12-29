@@ -61,6 +61,10 @@ public sealed class AppSettings
     public bool SkipOwned { get; set; } = true;
     /// <summary>Anything downloaded or added to a queue is also favourited on its site (where you're signed in to favourite).</summary>
     public bool FavouriteOnSave { get; set; } = true;
+    public bool SideCollectionsOpen { get; set; } = true;
+    public bool SideTagsOpen { get; set; } = true;
+    /// <summary>The sidebar's saved tags narrowed to one collection (0: all).</summary>
+    public long SideCollection { get; set; }
     /// <summary>Queues whose pictures aren't favourited when added (set on the queue's page).</summary>
     public HashSet<long> NoFavouriteQueues { get; set; } = new();
     /// <summary>The queue named Average was set not to favourite (done once).</summary>

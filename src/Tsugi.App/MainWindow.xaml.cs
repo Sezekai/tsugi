@@ -82,7 +82,7 @@ public partial class MainWindow : Window
         _ownedScan.Finished += s => Dispatcher.BeginInvoke(() => { _lastResult = s; Toast(s); RefreshMarksSoon(); if (_screen == "Settings") ShowSettings(); });
 
         SetUpGrid();
-        BuildRail(); FitTitleBar();
+        BuildRail(); FitTitleBar(); ApplySideFolding();
         AppLog.Added += line => Dispatcher.BeginInvoke(() => { if (LogDrawer.Visibility == Visibility.Visible) AppendLog(line); if (line.Level == AppLog.Level.Error) ShowLog(); });
 
         RestoreWindow();

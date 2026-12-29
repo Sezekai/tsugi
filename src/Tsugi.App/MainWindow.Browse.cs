@@ -188,7 +188,8 @@ public partial class MainWindow
                 e => OpenCategory(cat, WantsNewTab(e)), anchor => CategoryMenu(anchor, cat), tip: $"Every saved tag in {c.Name}, blended"));
         }
 
-        IEnumerable<SavedSearch> list = _searches.Where(s => q.Length == 0 || s.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || s.Queries.Values.SelectMany(x => x).Any(x => x.Contains(q, StringComparison.OrdinalIgnoreCase)));
+        long sideCat = _settings.SideCollection;
+        IEnumerable<SavedSearch> list = _searches.Where(InSideCat).Where(s => q.Length == 0 || s.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || s.Queries.Values.SelectMany(x => x).Any(x => x.Contains(q, StringComparison.OrdinalIgnoreCase)));
         list = _sideSort switch
         {
             "New" => list.OrderByDescending(s => fresh.GetValueOrDefault(s.Id)).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase),
@@ -198,7 +199,8 @@ public partial class MainWindow
         };
         list = list.OrderByDescending(s => s.Pinned);
         var shown = list.ToList();
-        SideCount.Text = q.Length == 0 ? Human.Count(_searches.Count, "saved tag", "saved tags") : $"{shown.Count:N0} of {_searches.Count:N0}";
+        SideCount.Text = q.Length == 0 && sideCat == 0 ? Human.Count(_searches.Count, "saved tag", "saved tags") : $"{shown.Count:N0} of {_searches.Count:N0}";
+        UpdateSideCatChip();
         var sv = SideList.Scroller; double off = sv?.VerticalOffset ?? 0;
         if (_searches.Count == 0)
             SideList.Set(new[] { 0 }, _ => Ui.Note("No saved tags yet. Search, then press Save as tag; or import the searches you have (the import button above)."));
@@ -208,7 +210,7 @@ public partial class MainWindow
                 string detail = ss.LiveOnly ? "live" : _indexer.Current?.Search == ss.Id ? "indexing…" : _indexer.IsBusyWith(ss.Id) ? "waiting" : _countCache.GetValueOrDefault(ss.Id).ToString("N0");
                 bool on = _current?.SearchIds.Contains(ss.Id) == true && _current.CategoryId is null && !_current.IsAll;
                 var inCats = _categories.Where(c => ss.Categories.Contains(c.Id)).ToList();
-                return SideRow(ss.Pinned ? "\uE718" : null, ss.Name, detail, _newCache.GetValueOrDefault(ss.Id), on, inCats.Select(c => c.Colour).ToList(),
+                return SideRow(ss.Pinned ? "\uE718" : ss.HideFromAll ? "\uED1A" : null, ss.Name, detail, _newCache.GetValueOrDefault(ss.Id), on, inCats.Select(c => c.Colour).ToList(),
                     e =>
                     {
                         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && e?.ChangedButton == MouseButton.Left)
@@ -221,7 +223,7 @@ public partial class MainWindow
                         else { _sideMulti.Clear(); OpenSaved(ss, WantsNewTab(e)); }
                     },
                     anchor => SearchMenu(anchor, ss),
-                    tip: (inCats.Count > 0 ? "In " + string.Join(", ", inCats.Select(c => c.Name)) : "In no collection") + "\n\n" + string.Join("\n", Sites.All.Where(x => ss.Queries.ContainsKey(x)).Select(x => $"{Sites.Name(x)}: {string.Join(" | ", ss.Queries[x])}{(ss.Off.Contains(x) ? " (off)" : "")}")) + "\n\nMiddle-click or Ctrl+click: open in a new tab · Shift+click: blend with the others");
+                    tip: (inCats.Count > 0 ? "In " + string.Join(", ", inCats.Select(c => c.Name)) : "In no collection") + (ss.HideFromAll ? "\nHidden from All saved tags" : "") + "\n\n" + string.Join("\n", Sites.All.Where(x => ss.Queries.ContainsKey(x)).Select(x => $"{Sites.Name(x)}: {string.Join(" | ", ss.Queries[x])}{(ss.Off.Contains(x) ? " (off)" : "")}")) + "\n\nMiddle-click or Ctrl+click: open in a new tab · Shift+click: blend with the others");
             });
         if (sv is not null && off > 0) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => sv.ScrollToVerticalOffset(off));
         SetRailBadge("Browse", 0);
@@ -312,6 +314,7 @@ public partial class MainWindow
         cats.Items.Add(newCat);
         menu.Items.Add(cats);
         Add(s.Pinned ? "Unpin" : "Pin to the top", () => { s.Pinned = !s.Pinned; _db.SaveSearch(s); RefreshSearches(); });
+        Add(s.HideFromAll ? "Show in All saved tags" : "Hide from All saved tags", () => SetHiddenFromAll(new[] { s }, !s.HideFromAll));
         Add("Check for new posts", () => { _indexer.Enqueue(s.Id, first: true); Toast($"Checking {s.Name} for new posts."); });
         Add("Refresh everything (scores and tags)", () => { _indexer.Enqueue(s.Id, full: true, first: true); Toast($"Fetching every post of {s.Name} again."); });
         Add("Mark all seen", () => MarkAllSeen(new[] { s.Id }));
@@ -416,10 +419,11 @@ public partial class MainWindow
         return Sites.TitleCaseTags(first.s) ? TagText.ToSnake(first.q) : first.q;
     }
 
-    private ViewState AllView() => new() { Kind = "all", Title = "All saved tags", IsAll = true, SearchIds = _searches.Select(s => s.Id).ToList(), Sort = _settings.DefaultSort.ToList() };
+    private ViewState AllView() => new() { Kind = "all", Title = "All saved tags", IsAll = true, SearchIds = _searches.Where(s => !s.HideFromAll).Select(s => s.Id).ToList(), Sort = _settings.DefaultSort.ToList() };
     private void OpenAll(bool newTab = false) => Open(AllView(), newTab);
 
-    private void OpenCategory(Category c, bool newTab = false) => Open(new ViewState { Kind = "category", Title = c.Name, CategoryId = c.Id, SearchIds = _searches.Where(s => s.Categories.Contains(c.Id)).Select(s => s.Id).ToList(), Sort = _settings.DefaultSort.ToList() }, newTab);
+    private void OpenCategory(Category c, bool newTab = false) { SetSideCat(c.Id); OpenCategoryView(c, newTab); }
+    private void OpenCategoryView(Category c, bool newTab = false) => Open(new ViewState { Kind = "category", Title = c.Name, CategoryId = c.Id, SearchIds = _searches.Where(s => s.Categories.Contains(c.Id)).Select(s => s.Id).ToList(), Sort = _settings.DefaultSort.ToList() }, newTab);
 
     private void OpenMany(List<long> ids) => Open(new ViewState { Kind = "many", Title = $"{ids.Count} saved tags", SearchIds = ids, Sort = _settings.DefaultSort.ToList() });
 

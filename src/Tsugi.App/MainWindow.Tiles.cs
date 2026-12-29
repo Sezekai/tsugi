@@ -109,6 +109,26 @@ public partial class MainWindow
             if (_marks.Owned(e.Best) is { } own) Add("Show the file you have", () => ShowInExplorer(own));
             else if (_marks.Downloaded(e.Best) is { } dl) Add("Show the downloaded file", () => ShowInExplorer(dl));
         }
+        // in a view of several saved tags: open or hide the saved tags this picture comes from
+        var from = many.SelectMany(x => x.FromSearches).Distinct().Select(id => _searches.FirstOrDefault(s => s.Id == id)).Where(s => s is not null).Select(s => s!).ToList();
+        if (from.Count > 0 && (_current?.SearchIds.Count ?? 0) > 1)
+        {
+            menu.Items.Add(new Separator());
+            foreach (var st in from.Take(6))
+            {
+                var ss = st;
+                var sub = new MenuItem { Header = $"Saved tag: {st.Name}" };
+                var open = new MenuItem { Header = "Open it" }; open.Click += (_, _) => OpenSaved(ss); sub.Items.Add(open);
+                var tab = new MenuItem { Header = "Open it in a new tab" }; tab.Click += (_, _) => OpenSaved(ss, true); sub.Items.Add(tab);
+                if (_current?.IsAll == true)
+                {
+                    var hide = new MenuItem { Header = "Hide it from All saved tags" }; hide.Click += (_, _) => SetHiddenFromAll(new[] { ss }, true); sub.Items.Add(hide);
+                }
+                menu.Items.Add(sub);
+            }
+            if (_current?.IsAll == true && from.Count > 1)
+                Add($"Hide all {from.Count} of these saved tags from All saved tags", () => SetHiddenFromAll(from, true));
+        }
         menu.Items.Add(new Separator());
         Add(_ticked.Contains(e.Key) ? "Untick" : "Tick", () => { if (!_ticked.Add(e.Key)) _ticked.Remove(e.Key); UpdateTickBar(); View.InvalidateVisual(); });
         menu.IsOpen = true;
@@ -176,6 +196,23 @@ public partial class MainWindow
             head.Children.Add(badge);
         }
         stack.Children.Add(head);
+        // which saved tags it's showing from (in a view of several)
+        if (e.FromSearches.Count > 0 && (_current?.SearchIds.Count ?? 0) > 1)
+        {
+            var fromWrap = new WrapPanel { Margin = new Thickness(-3, 0, 0, 4) };
+            fromWrap.Children.Add(new TextBlock { Text = "From", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = Ui.R("Faint"), Margin = new Thickness(3, 2, 4, 0) });
+            foreach (var id in e.FromSearches.Take(8))
+                if (_searches.FirstOrDefault(x => x.Id == id) is { } ss)
+                {
+                    var link = new Border { Padding = new Thickness(3, 1, 3, 1), CornerRadius = new CornerRadius(3), Cursor = Cursors.Hand, Background = Brushes.Transparent, ToolTip = "Click: open this saved tag · Middle-click or Ctrl+click: in a new tab",
+                        Child = new TextBlock { Text = ss.Name, Foreground = Ui.R("Accent"), FontSize = 12.5 } };
+                    link.MouseEnter += (_, _) => link.Background = Ui.R("Raised");
+                    link.MouseLeave += (_, _) => link.Background = Brushes.Transparent;
+                    link.MouseUp += (_, me) => { if (me.ChangedButton is MouseButton.Left or MouseButton.Middle) { me.Handled = true; HideHover(); OpenSaved(ss, WantsNewTab(me)); } };
+                    fromWrap.Children.Add(link);
+                }
+            stack.Children.Add(fromWrap);
+        }
         string Facts(Post p) => string.Join("  ·  ", new[]
         {
             p.Width > 0 ? $"{p.Width}×{p.Height}" : null,
