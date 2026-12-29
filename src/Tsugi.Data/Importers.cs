@@ -19,6 +19,12 @@ public static class Importers
     /// <summary>Picks the reader from the file's contents.</summary>
     public static ImportResult FromFile(string path)
     {
+        // Boorusama 4.7+ backs up to a .zip of several files; its favourite tags are the searches
+        using (var fs = File.OpenRead(path))
+        {
+            Span<byte> head = stackalloc byte[4];
+            if (fs.Read(head) == 4 && head[0] == (byte)'P' && head[1] == (byte)'K') { fs.Position = 0; return FromZip(fs); }
+        }
         string text = File.ReadAllText(path);
         string t = text.TrimStart();
         if (t.StartsWith("<!DOCTYPE NETSCAPE-Bookmark-file", StringComparison.OrdinalIgnoreCase) || t.StartsWith("<", StringComparison.Ordinal)) return FirefoxHtml(text);
@@ -27,6 +33,25 @@ public static class Importers
         if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out _) && (root.TryGetProperty("exportVersion", out _) || root.TryGetProperty("version", out _))) return Boorusama(root);
         if (root.ValueKind == JsonValueKind.Object && (root.TryGetProperty("children", out _) || root.Str("type") == "text/x-moz-place-container")) return FirefoxJson(root);
         throw new InvalidDataException("This file isn't a Firefox bookmarks export or a Boorusama backup Tsugi knows.");
+    }
+
+    /// <summary>A Boorusama backup .zip: reads its favourite tags file (the one manifest.json names, or any *favorite_tags*.json).</summary>
+    public static ImportResult FromZip(Stream zip)
+    {
+        using var z = new System.IO.Compression.ZipArchive(zip, System.IO.Compression.ZipArchiveMode.Read);
+        string? want = null;
+        if (z.GetEntry("manifest.json") is { } man)
+        {
+            using var ms = man.Open();
+            using var md = JsonDocument.Parse(ms);
+            if (md.RootElement.TryGetProperty("sourceFiles", out var sf) && sf.ValueKind == JsonValueKind.Object) want = sf.Str("favorite_tags");
+        }
+        var entry = (want is { Length: > 0 } ? z.GetEntry(want) : null)
+            ?? z.Entries.FirstOrDefault(e => e.Name.Contains("favorite_tags", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidDataException("This .zip isn't a Boorusama backup with favourite tags in it.");
+        using var es = entry.Open();
+        using var doc = JsonDocument.Parse(es, new JsonDocumentOptions { AllowTrailingCommas = true });
+        return Boorusama(doc.RootElement);
     }
 
     private static readonly Regex Anchor = new(@"<A\s+[^>]*HREF=""([^""]*)""[^>]*>(.*?)</A>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
@@ -110,13 +135,27 @@ public static class Importers
         if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return res;
         foreach (var e in data.EnumerateArray())
         {
-            string q = e.Str("query") is { Length: > 0 } qq ? qq : e.Str("name");
+            // newer backups (4.7+) keep the tags as a list, next to the name; the site is given when the tag is for one site only
+            string q = e.Str("query") is { Length: > 0 } qq ? qq : "";
+            if (q.Length == 0 && e.TryGetProperty("tags", out var tg) && tg.ValueKind == JsonValueKind.Array)
+                q = string.Join(' ', tg.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() : null).Where(x => !string.IsNullOrWhiteSpace(x)));
+            if (q.Length == 0) q = e.Str("name");
             if (q.Trim().Length == 0) continue;
-            var s = SearchText.Parse(q, Site.Danbooru);
+            var site = Site.Danbooru;
+            string where = e.Str("siteUrl") + " " + e.Str("booruTypeName");
+            if (where.Contains("gelbooru", StringComparison.OrdinalIgnoreCase)) site = Site.Gelbooru;
+            else if (where.Contains("zerochan", StringComparison.OrdinalIgnoreCase)) site = Site.Zerochan;
+            else if (where.Contains("yande", StringComparison.OrdinalIgnoreCase) || where.Contains("moebooru", StringComparison.OrdinalIgnoreCase)) site = Site.Yandere;
+            var s = SearchText.Parse(q, site);
             s.Source = "Boorusama backup";
-            s.Title = q;
-            if (e.TryGetProperty("labels", out var l) && l.ValueKind == JsonValueKind.Array)
-                foreach (var x in l.EnumerateArray()) if (x.GetString() is { Length: > 0 } lab) s.Labels.Add(lab);
+            s.Title = e.Str("name") is { Length: > 0 } nm ? nm : q;
+            foreach (var key in new[] { "labels", "collections" })
+                if (e.TryGetProperty(key, out var l) && l.ValueKind == JsonValueKind.Array)
+                    foreach (var x in l.EnumerateArray())
+                    {
+                        string? lab = x.ValueKind == JsonValueKind.String ? x.GetString() : x.ValueKind == JsonValueKind.Object ? x.Str("name") : null;
+                        if (lab is { Length: > 0 } && !s.Labels.Contains(lab)) s.Labels.Add(lab);
+                    }
             res.Searches.Add(s);
         }
         return res;

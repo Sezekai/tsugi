@@ -111,6 +111,8 @@ public partial class MainWindow
             // the smallest window
             WindowState = WindowState.Normal; Width = MinWidth; Height = MinHeight;
             await Task.Delay(1200); Shot("16-small-window");
+            WindowState = WindowState.Maximized; await Task.Delay(800);
+            await RunPerf();
         }
         catch (Exception e)
         {

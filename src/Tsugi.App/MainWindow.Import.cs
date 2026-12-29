@@ -40,7 +40,7 @@ public partial class MainWindow
         var sources = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         void Src(string label, Action a, string tip, bool primary = false) { var b = Ui.Btn(label, a, primary ? "Primary" : null, tip); b.Margin = new Thickness(0, 0, 8, 6); sources.Children.Add(b); }
         Src("From Danbooru", () => _ = ImportDanbooru(), "Your saved searches on Danbooru (needs your sign-in in Settings → Accounts)", _imports.Count == 0);
-        Src("From a file…", ImportFile, "A Firefox bookmarks export (.html) or backup (.json), or a Boorusama backup (.json)");
+        Src("From a file…", ImportFile, "A Firefox bookmarks export (.html) or backup (.json), or a Boorusama backup (.zip or .json)");
         if (_imports.Count > 0) Src("Clear the list", () => { _imports.Clear(); _importSkipped.Clear(); ShowImport(); }, "Start again (nothing has been saved)");
         DockPanel.SetDock(sources, Dock.Top); dock.Children.Add(sources);
 
@@ -199,7 +199,7 @@ public partial class MainWindow
 
     private void ImportFile()
     {
-        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Choose a Firefox bookmarks export or a Boorusama backup", Filter = "Bookmarks and backups|*.html;*.htm;*.json|All files|*.*" };
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Choose a Firefox bookmarks export or a Boorusama backup", Filter = "Bookmarks and backups|*.html;*.htm;*.json;*.zip|All files|*.*" };
         if (dlg.ShowDialog(this) != true) return;
         try { AddImported(Importers.FromFile(dlg.FileName)); }
         catch (Exception e) { Toast("That file couldn't be read: " + e.Message, true); }

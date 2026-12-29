@@ -29,8 +29,9 @@ public sealed class ZerochanClient : SiteClient
         int page = int.TryParse(cursor, out int pg) ? pg : 1;
         string text;
         // "fav:name" is someone's favourites (Zerochan keeps them at /fav/name)
-        string path = query.StartsWith("fav:", StringComparison.OrdinalIgnoreCase) ? "fav/" + Uri.EscapeDataString(query[4..].Trim()) : PathOf(query);
-        try { text = await GetText($"{Base}/{path}?json&l={Limit}&p={page}" + (path.StartsWith("fav/") ? "" : "&s=id"), ct); }
+        if (query.StartsWith("fav:", StringComparison.OrdinalIgnoreCase)) return await FavPageAsync(query[4..].Trim(), page, ct);
+        string path = PathOf(query);
+        try { text = await GetText($"{Base}/{path}?json&l={Limit}&p={page}&s=id", ct); }
         catch (SiteException e) when (e.Message.Contains("404")) { return new SearchPage(new(), null, 0); }
         JsonDocument doc;
         try { doc = Net.ParseLenient(text); }
@@ -42,11 +43,78 @@ public sealed class ZerochanClient : SiteClient
         return new SearchPage(posts, posts.Count >= Limit ? (page + 1).ToString() : null);
     }
 
+    /// <summary>Preview sizes read so far (the preview has the original's shape, so it stands in until the details are read).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, (int w, int h)> SizeCache = new();
+
+    private static readonly Regex FavItem = new(@"""url""\s*:\s*""(https://static\.zerochan\.net/[^""]*?\.full\.(\d+)\.(\w+))""", RegexOptions.Compiled);
+    private static readonly Regex FavName = new(@"""name""\s*:\s*""([^""]*)""\s*,\s*""url""\s*:\s*""https://static\.zerochan\.net/[^""]*?\.full\.(\d+)\.", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Someone's favourites. Zerochan's JSON for /fav/name answers with an error, so the web page is read instead
+    /// (24 a page, newest favourite first) and each post's details are read from its own JSON.
+    /// </summary>
+    private async Task<SearchPage> FavPageAsync(string user, int page, CancellationToken ct)
+    {
+        string html;
+        try { html = await GetText($"{Base}/fav/{Uri.EscapeDataString(user)}?p={page}", ct); }
+        catch (SiteException e) when (e.Message.Contains("404")) { return new SearchPage(new(), null, 0); }
+        var names = new Dictionary<long, string>();
+        foreach (Match m in FavName.Matches(html)) names.TryAdd(long.Parse(m.Groups[2].Value), System.Net.WebUtility.HtmlDecode(Regex.Unescape(m.Groups[1].Value)));
+        var found = new List<(long id, string full)>();
+        foreach (Match m in FavItem.Matches(html))
+        {
+            long id = long.Parse(m.Groups[2].Value);
+            if (found.All(f => f.id != id)) found.Add((id, Regex.Unescape(m.Groups[1].Value)));
+        }
+        // the page gives each post's main tag and file; the size comes from the first bytes of its preview
+        // (the picture servers, quick and not rationed), and the rest of the details when the post is opened
+        var posts = found.Select(f =>
+        {
+            string name = names.TryGetValue(f.id, out var n) ? n : "";
+            string sample = f.full.Replace("static.zerochan.net", "s1.zerochan.net").Replace(".full.", ".600.");
+            sample = sample[..(sample.LastIndexOf('.') + 1)] + "jpg";
+            var p = new Post
+            {
+                Site = Site.Zerochan, Id = f.id, FileUrl = f.full, Ext = Post.ExtOf(f.full, "jpg"), PrimaryTag = name,
+                Tags = name.Length > 0 ? new[] { name } : Array.Empty<string>(),
+                PreviewUrl = sample, SampleUrl = sample,
+                CreatedUtc = ZerochanDates.Estimate(f.id), DateIsEstimate = true,
+            };
+            if (SizeCache.TryGetValue(f.id, out var sz)) { p.Width = sz.w; p.Height = sz.h; }
+            return p;
+        }).ToList();
+        using var gate = new SemaphoreSlim(8);
+        await Task.WhenAll(posts.Where(p => p.Width == 0).Select(async p =>
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                var (w, h) = await Net.ImageSizeAsync(p.SampleUrl, ct);
+                if (w > 0) { p.Width = w; p.Height = h; SizeCache[p.Id] = (w, h); }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { }
+            finally { gate.Release(); }
+        }));
+        var total = Regex.Match(html, @"data-total=""(\d+)""");
+        int pages = total.Success ? int.Parse(total.Groups[1].Value) : page;
+        return new SearchPage(posts, page < pages && posts.Count > 0 ? (page + 1).ToString() : null);
+    }
+
     /// <summary>How many posts a tag has: Zerochan's JSON doesn't say, its page does ("Zerochan has 72,823 Yu-Gi-Oh! anime images").</summary>
     public override async Task<int?> CountAsync(string query, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(Me.User) || query.Trim().Length == 0) return null;
         string html;
+        if (query.StartsWith("fav:", StringComparison.OrdinalIgnoreCase))
+        {
+            // "page 1 of 31" at 24 a page: the last page is read for the exact number
+            try { html = await GetText($"{Base}/fav/{Uri.EscapeDataString(query[4..].Trim())}", ct); } catch (SiteException) { return null; }
+            var t = Regex.Match(html, @"data-total=""(\d+)""");
+            if (!t.Success) return FavItem.Matches(html).Select(m => m.Groups[2].Value).Distinct().Count();
+            int pages = int.Parse(t.Groups[1].Value);
+            try { var last = await GetText($"{Base}/fav/{Uri.EscapeDataString(query[4..].Trim())}?p={pages}", ct); return (pages - 1) * 24 + FavItem.Matches(last).Select(m => m.Groups[2].Value).Distinct().Count(); }
+            catch (SiteException) { return pages * 24; }
+        }
         try { html = await GetText($"{Base}/{PathOf(query)}", ct); }
         catch (SiteException e) when (e.Message.Contains("404")) { return 0; }
         var m = Regex.Match(html, @"Zerochan has ([\d,]+) ");
@@ -92,7 +160,10 @@ public sealed class ZerochanClient : SiteClient
         if (e.Str("hash") is { Length: 32 } h) p.Md5 = h;
         if (e.Str("large") is { Length: > 0 } large) p.SampleUrl = large;
         if (e.Str("primary") is { Length: > 0 } pri) p.PrimaryTag = pri;
-        if (p.Width == 0) { p.Width = e.Int("width"); p.Height = e.Int("height"); }
+        if (e.Int("width") > 0) { p.Width = e.Int("width"); p.Height = e.Int("height"); }
+        if (p.Tags.Length <= 1 && e.TryGetProperty("tags", out var tg) && tg.ValueKind == JsonValueKind.Array)
+            p.Tags = tg.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToArray();
+        if (p.Source.Length == 0) p.Source = e.Str("source");
         return p;
     }
 

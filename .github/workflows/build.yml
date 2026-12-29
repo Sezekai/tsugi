@@ -47,7 +47,7 @@ jobs:
           New-Item -ItemType Directory -Force $data, $shots | Out-Null
           $env:TSUGI_DATA = $data; $env:TSUGI_ROOT = Join-Path $env:RUNNER_TEMP 'tsugi-root'; $env:TSUGI_SHOTS = $shots
           $p = Start-Process publish/Tsugi/App/Tsugi.exe -ArgumentList '--selftest' -PassThru
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host "::error::Tsugi didn't finish its self-test in 4 minutes"; $code = 9 } else { $code = $p.ExitCode }
+          if (-not $p.WaitForExit(420000)) { $p.Kill(); Write-Host "::error::Tsugi didn't finish its self-test in 7 minutes"; $code = 9 } else { $code = $p.ExitCode }
           Get-ChildItem (Join-Path $data 'logs') -Filter *.* -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "---- $($_.Name)"; Get-Content $_.FullName }
           if ($code -ne 0) { Write-Host "::error::the self-test failed (code $code)"; exit 1 }
           Write-Host "::notice::self-test passed"
@@ -72,7 +72,7 @@ jobs:
         if: always()
         with:
           name: shots-pc
-          path: ${{ runner.temp }}/shots/*.png
+          path: ${{ runner.temp }}/shots/*.*
           retention-days: 2
           if-no-files-found: ignore
 
@@ -95,7 +95,7 @@ jobs:
         run: |
           ls shots/*.png >/dev/null 2>&1 || exit 0
           gh release delete selftest --yes --cleanup-tag 2>/dev/null || true
-          gh release create selftest shots/*.png --prerelease --target "$GITHUB_SHA" --title "Self-test pictures" --notes "Screens from the self-test of $GITHUB_SHA. Not a download."
+          gh release create selftest shots/*.png $(ls shots/*.txt 2>/dev/null) --prerelease --target "$GITHUB_SHA" --title "Self-test pictures" --notes "Screens from the self-test of $GITHUB_SHA. Not a download."
 
       - uses: actions/download-artifact@v4
         if: github.ref == 'refs/heads/main' && needs.build.result == 'success'

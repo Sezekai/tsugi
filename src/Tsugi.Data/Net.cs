@@ -99,6 +99,53 @@ public static class Net
         [Site.Yandere] = new RateGate(TimeSpan.FromMilliseconds(1000)),
     };
 
+    /// <summary>
+    /// A picture's width and height from its first bytes (JPEG, PNG, GIF or WebP), for sites whose lists don't say.
+    /// Reads from the picture servers, not the site's API, so it doesn't wait in the site's line.
+    /// </summary>
+    public static async Task<(int w, int h)> ImageSizeAsync(string url, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        req.Headers.UserAgent.ParseAdd(UserAgent());
+        req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 65535);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
+        using var resp = await Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        if (!resp.IsSuccessStatusCode) return (0, 0);
+        await using var st = await resp.Content.ReadAsStreamAsync(cts.Token);
+        var buf = new byte[65536]; int n = 0, r;
+        while (n < buf.Length && (r = await st.ReadAsync(buf.AsMemory(n), cts.Token)) > 0) n += r;
+        return SizeOf(buf.AsSpan(0, n));
+    }
+
+    public static (int w, int h) SizeOf(ReadOnlySpan<byte> b)
+    {
+        if (b.Length > 24 && b[0] == 0x89 && b[1] == (byte)'P') return ((b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19], (b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23]);
+        if (b.Length > 10 && b[0] == (byte)'G' && b[1] == (byte)'I') return (b[6] | (b[7] << 8), b[8] | (b[9] << 8));
+        if (b.Length > 30 && b[0] == (byte)'R' && b[8] == (byte)'W' && b[12] == (byte)'V' && b[15] == (byte)'8')
+        {
+            if (b[15 - 0] == (byte)'8' && b[14] == (byte)'P' && b[11] == (byte)'P') { }
+            if (b[15] == (byte)'8' && b[12..16].SequenceEqual("VP8X"u8)) return (1 + (b[24] | (b[25] << 8) | (b[26] << 16)), 1 + (b[27] | (b[28] << 8) | (b[29] << 16)));
+            if (b[12..16].SequenceEqual("VP8 "u8)) return ((b[26] | (b[27] << 8)) & 0x3fff, (b[28] | (b[29] << 8)) & 0x3fff);
+            if (b[12..16].SequenceEqual("VP8L"u8)) { int bits = b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24); return ((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1); }
+        }
+        if (b.Length > 4 && b[0] == 0xFF && b[1] == 0xD8)
+        {
+            int i = 2;
+            while (i + 9 < b.Length)
+            {
+                if (b[i] != 0xFF) { i++; continue; }
+                byte m = b[i + 1];
+                if (m == 0xFF) { i++; continue; }
+                int len = (b[i + 2] << 8) | b[i + 3];
+                if (m is >= 0xC0 and <= 0xCF && m is not 0xC4 and not 0xC8 and not 0xCC)
+                    return ((b[i + 7] << 8) | b[i + 8], (b[i + 5] << 8) | b[i + 6]);
+                i += 2 + len;
+            }
+        }
+        return (0, 0);
+    }
+
     /// <summary>Gets text from a site, waiting its turn, retrying network hiccups and "busy" answers with growing waits.</summary>
     public static async Task<string> GetTextAsync(Site site, string url, CancellationToken ct, string? userAgent = null, Action<HttpRequestMessage>? configure = null, int tries = 4)
     {
