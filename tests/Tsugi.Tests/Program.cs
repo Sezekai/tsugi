@@ -169,6 +169,12 @@ Post dan;
     Check(byNew.Entries[0].Best.Id == 1 && byNew.Entries[1].Best.Id == 6 && byNew.Entries[^1].Best.Id == 7, "newest first, sites mixed together");
 
     var byScore = Blend.Apply(entries, new FilterSet(), new[] { new SortLevel(SortKey.Score, true) }, now: now);
+    {
+        // last favourited: each site's own order (0 first); tiles without a place go last
+        var order = entries.Select((e, i) => (e.Key, i)).ToDictionary(x => x.Key, x => (long)(entries.Count - 1 - x.i));
+        var byFav = Blend.Apply(entries, new FilterSet(), new[] { new SortLevel(SortKey.Favourited, true) }, now: now, favOrder: e => order.TryGetValue(e.Key, out var o) ? o : null);
+        Check(byFav.Entries.First().Key == entries.Last().Key, "last favourited first");
+    }
     Check(byScore.LeftOut.GetValueOrDefault(Site.Zerochan) == 1 && byScore.Entries.All(e => e.Best.Site != Site.Zerochan), "posts with no score left out of a score sort");
     Check(byScore.LeftOutNote(SortKey.Score)!.Contains("1 post has no score") && byScore.LeftOutNote(SortKey.Score)!.Contains("Zerochan"), "the note says what was left out: " + byScore.LeftOutNote(SortKey.Score));
     // yande.re's best (score 30) ranks at the top of its site, level with Danbooru's best (500), above Danbooru's 100

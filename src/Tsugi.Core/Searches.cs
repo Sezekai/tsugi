@@ -92,7 +92,7 @@ public static class SearchText
         SortKey.Posted => s.Descending ? "newest" : "oldest",
         SortKey.Score => "score", SortKey.Favourites => "favourites", SortKey.FileSize => "file size", SortKey.Width => "width",
         SortKey.Height => "height", SortKey.Megapixels => "megapixels", SortKey.Aspect => "shape", SortKey.Site => "site",
-        SortKey.SavedTag => "saved tag", SortKey.Indexed => "recently added", SortKey.Random => "random", _ => s.Key.ToString(),
+        SortKey.SavedTag => "saved tag", SortKey.Indexed => "recently added", SortKey.Random => "random", SortKey.Favourited => "last favourited", _ => s.Key.ToString(),
     }) + (s.Key is SortKey.Posted or SortKey.Random ? "" : s.Descending ? " ↓" : " ↑");
 
     /// <summary>Splits a search into tags and Tsugi filters/sorts. Metatags Tsugi can't use are returned in <c>Unknown</c>.</summary>

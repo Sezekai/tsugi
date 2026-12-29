@@ -124,7 +124,7 @@ public static class Blend
     }
 
     /// <summary>Filters and sorts. <paramref name="now"/> is passed in so "last month" is testable.</summary>
-    public static BlendResult Apply(List<Entry> entries, FilterSet f, IReadOnlyList<SortLevel> sort, IMarks? marks = null, DateTime? now = null, int randomSeed = 1, Func<Entry, long>? indexedAt = null, Func<Entry, string>? searchName = null)
+    public static BlendResult Apply(List<Entry> entries, FilterSet f, IReadOnlyList<SortLevel> sort, IMarks? marks = null, DateTime? now = null, int randomSeed = 1, Func<Entry, long>? indexedAt = null, Func<Entry, string>? searchName = null, Func<Entry, long?>? favOrder = null)
     {
         marks ??= NoMarks.Instance;
         var t = now ?? DateTime.UtcNow;
@@ -157,6 +157,7 @@ public static class Blend
                 var key = sort[l].Key;
                 if (key == SortKey.Random) { var r = new double?[n]; for (int i = 0; i < n; i++) r[i] = rnd.Next(); vals[l] = r; }
                 else if (key == SortKey.SavedTag && searchName is not null) { var nm = new string?[n]; for (int i = 0; i < n; i++) nm[i] = searchName(kept[i]); names[l] = nm; }
+                else if (key == SortKey.Favourited) { var v = new double?[n]; for (int i = 0; i < n; i++) v[i] = favOrder?.Invoke(kept[i]) is long o ? -o : null; vals[l] = v; }
                 else { var v = new double?[n]; for (int i = 0; i < n; i++) v[i] = Value(kept[i], key, indexedAt); vals[l] = v; }
             }
             var created = new long[n]; var site = new int[n]; var id = new long[n];

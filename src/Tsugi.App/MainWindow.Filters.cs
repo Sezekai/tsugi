@@ -198,7 +198,7 @@ public partial class MainWindow
     {
         (SortKey.Posted, "Posted"), (SortKey.Score, "Score"), (SortKey.Favourites, "Favourites"), (SortKey.FileSize, "File size"), (SortKey.Width, "Width"),
         (SortKey.Height, "Height"), (SortKey.Megapixels, "Megapixels"), (SortKey.Aspect, "Shape (wide or tall)"), (SortKey.Site, "Site"), (SortKey.SavedTag, "Saved tag"),
-        (SortKey.Indexed, "Recently added to Tsugi"), (SortKey.Random, "Random"),
+        (SortKey.Indexed, "Recently added to Tsugi"), (SortKey.Favourited, "Last favourited (your favourites)"), (SortKey.Random, "Random"),
     };
 
     private void SortPopup(FrameworkElement anchor)

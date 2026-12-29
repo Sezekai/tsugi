@@ -442,7 +442,7 @@ public partial class MainWindow
     {
         var d = new SavedSearch { Name = "Favourites" };
         foreach (var c in _sites.All) if (c.FavouritesQuery is { } q && (c.Site != Site.Gelbooru || _accounts[c.Site].Key.Length > 0)) d.Queries[c.Site] = new() { q };
-        var v = new ViewState { Kind = "favourites", Title = "Favourites", Draft = d, Sort = new() { new SortLevel(SortKey.Posted, true) } };
+        var v = new ViewState { Kind = "favourites", Title = "Favourites", Draft = d, Sort = new() { new SortLevel(SortKey.Favourited, true) } };
         Open(v, newTab);
     }
 
@@ -514,7 +514,7 @@ public partial class MainWindow
                         foreach (var s in lo.ActiveSites) foreach (var q in lo.SiteQueries(s)) live.Add((s, q));
             if (live.Count > 0)
             {
-                var feed = new LiveFeed(_sites, live);
+                var feed = new LiveFeed(_sites, live) { KeepOrder = v.Kind == "favourites" };
                 v.Feed = feed;
                 feed.Changed += () => Dispatcher.BeginInvoke(() => { if (_current == v) { BuildSiteStrip(); if (!_reloadTimer.IsEnabled) _reloadTimer.Start(); } });
                 _ = Task.Run(async () => { try { await feed.StartAsync(v.Cts.Token); await feed.FillAsync(150, v.Cts.Token); } catch (OperationCanceledException) { } });
@@ -579,8 +579,10 @@ public partial class MainWindow
         var v = _current;
         if (v is null) return;
         var all = _allEntries; var filters = v.Filters; var sort = v.Sort.ToList(); int seed = _randomSeed; var at = _indexedAt; var searches = _searches;
+        var feed = v.Feed;
+        Func<Entry, long?>? favOrder = feed is { KeepOrder: true } ? e => e.Copies.Select(c => feed.OrderOf(c.Key)).Where(o => o is not null).DefaultIfEmpty(null).Min() : null;
         BlendResult Work() => Blend.Apply(all, filters, sort, _marks, DateTime.UtcNow, seed,
-            e => at.TryGetValue(e.Best.Key, out long t) ? t : 0, e => e.FromSearches.Count > 0 ? searches.FirstOrDefault(x => x.Id == e.FromSearches.First())?.Name ?? "" : "");
+            e => at.TryGetValue(e.Best.Key, out long t) ? t : 0, e => e.FromSearches.Count > 0 ? searches.FirstOrDefault(x => x.Id == e.FromSearches.First())?.Name ?? "" : "", favOrder);
         int gen = ++_applyGen;
         if (all.Count < BigView) { ShowApplied(v, Work(), keepPosition); return; }
         Task.Run(Work).ContinueWith(t => { if (gen == _applyGen && _current == v && t.Exception is null) ShowApplied(v, t.Result, keepPosition); }, TaskScheduler.FromCurrentSynchronizationContext());

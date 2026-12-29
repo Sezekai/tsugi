@@ -5,6 +5,8 @@ public enum SortKey
 {
     Posted = 0, Score = 1, Favourites = 2, FileSize = 3, Width = 4, Height = 5, Megapixels = 6, Aspect = 7,
     Site = 8, SavedTag = 9, Indexed = 10, Random = 11,
+    /// <summary>Your favourites, the one you favourited last first (each site's own order).</summary>
+    Favourited = 12,
 }
 
 public sealed record SortLevel(SortKey Key, bool Descending);

@@ -43,6 +43,12 @@ public sealed class LiveFeed
             _streams.Add(new Stream { Site = site, Query = q, Status = new StreamStatus { Site = site, Query = q } });
     }
 
+    /// <summary>Keep each site's own order (favourites, newest favourite first) instead of date order.</summary>
+    public bool KeepOrder { get; init; }
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _order = new();
+    /// <summary>A post's place in its site's list (0 = first), when the order is kept.</summary>
+    public long? OrderOf(string key) => _order.TryGetValue(key, out long o) ? o : null;
+
     public bool AllDone => _streams.All(s => s.Status.Done || s.Status.Error is not null);
 
     /// <summary>Every post loaded so far (all sites).</summary>
@@ -51,6 +57,7 @@ public sealed class LiveFeed
     /// <summary>The posts that can be shown in date order: those no site still has unloaded posts newer than.</summary>
     public List<Post> Ready()
     {
+        if (KeepOrder) return All();
         var open = _streams.Where(s => !s.Status.Done && s.Status.Error is null).ToList();
         DateTime floor = open.Count == 0 ? DateTime.MinValue : open.Min(s => s.Started ? s.Oldest : DateTime.MaxValue);
         if (floor == DateTime.MaxValue) floor = DateTime.MinValue;
@@ -106,8 +113,16 @@ public sealed class LiveFeed
         {
             var page = await _sites[s.Site].SearchAsync(s.Query, s.Started ? s.Cursor : null, ct);
             s.Started = true;
-            s.Posts.AddRange(page.Posts.OrderByDescending(p => p.CreatedUtc));
-            s.Posts.Sort((a, b) => b.CreatedUtc.CompareTo(a.CreatedUtc));
+            if (KeepOrder)
+            {
+                foreach (var p in page.Posts) _order.TryAdd(p.Key, s.Posts.Count + page.Posts.IndexOf(p));
+                s.Posts.AddRange(page.Posts);
+            }
+            else
+            {
+                s.Posts.AddRange(page.Posts.OrderByDescending(p => p.CreatedUtc));
+                s.Posts.Sort((a, b) => b.CreatedUtc.CompareTo(a.CreatedUtc));
+            }
             s.Cursor = page.Next;
             s.Status.Loaded = s.Posts.Count;
             s.Status.Hidden += page.Hidden;

@@ -28,6 +28,9 @@ public sealed class DanbooruClient : SiteClient
             posts.Add(p);
         }
         int n = doc.RootElement.GetArrayLength();
+        // ordfav: (your favourites, newest favourite first) only works with page numbers
+        if (query.TrimStart().StartsWith("ordfav:", StringComparison.OrdinalIgnoreCase))
+            return new SearchPage(posts, n >= Limit && int.TryParse(cursor ?? "1", out int pg) && pg < 1000 ? (pg + 1).ToString() : null, null, hidden);
         return new SearchPage(posts, n >= Limit && min != long.MaxValue ? "b" + min : null, null, hidden);
     }
 
@@ -179,8 +182,8 @@ public sealed class DanbooruClient : SiteClient
         return all;
     }
 
-    /// <summary>fav: (not ordfav:) so pages go by post number like every other search.</summary>
-    public override string? FavouritesQuery => Me.User.Length > 0 ? "fav:" + Me.User : null;
+    /// <summary>ordfav: so your favourites come newest favourite first (paged by number).</summary>
+    public override string? FavouritesQuery => Me.User.Length > 0 ? "ordfav:" + Me.User : null;
 
     public override async Task<string?> TestAsync(CancellationToken ct)
     {
