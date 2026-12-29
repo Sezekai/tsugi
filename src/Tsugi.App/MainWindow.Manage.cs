@@ -131,6 +131,7 @@ public partial class MainWindow
         _mgTagBar!.Children.Clear();
         void TagBtn(string label, Action a, string? style = null, string? tip = null) { var b = Ui.Btn(label, a, style, tip); b.Margin = new Thickness(0, 0, 6, 0); _mgTagBar.Children.Add(b); }
         bool allShown = shownTags.Count > 0 && shownTags.All(s => _mgTags.Contains(s.Id));
+        TagBtn("Find similar…", () => OnFindSimilar(this, new RoutedEventArgs()), "Ghost", "Saved tags that look like the same search (spelling, sites), to merge or delete");
         TagBtn(allShown ? "Untick these" : "Tick all shown", () => { if (allShown) _mgTags.ExceptWith(shownTags.Select(s => s.Id)); else _mgTags.UnionWith(shownTags.Select(s => s.Id)); FillManage(); }, "Ghost");
         if (_mgFilter == -2)
             TagBtn("Tick the copies", () =>

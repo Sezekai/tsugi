@@ -100,9 +100,7 @@
                                 </ScrollViewer>
                                 <Border x:Name="SideDivider" Height="1" Margin="0,16,0,18"/>
                                 <DockPanel Margin="0,0,0,8">
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8B5;" FontSize="13" Width="26" Height="24" Click="OnImportButton" ToolTip="Import searches (Danbooru, Firefox bookmarks, Boorusama)" Margin="0,0,-6,0"/>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8C8;" FontSize="13" Width="26" Height="24" Click="OnFindSimilar" ToolTip="Find similar saved tags"/>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE762;" FontSize="13" Width="26" Height="24" Click="OnManage" ToolTip="Manage collections and saved tags: tick many, then delete, add to collections…"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE762;" FontSize="13" Width="26" Height="24" Click="OnManage" ToolTip="Manage collections and saved tags: tick many, then delete, add to collections, find similar…" Margin="0,0,-6,0"/>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE740;" FontSize="12" Width="26" Height="24" Click="OnExpandTags" ToolTip="Open every saved tag in a big window, to sort, filter and pick from"/>
                                     <Button x:Name="TagsToggle" Style="{StaticResource Ghost}" Padding="0" HorizontalAlignment="Left" Click="OnToggleTags" ToolTip="Show or hide the saved tags" Background="Transparent">
                                         <StackPanel Orientation="Horizontal">
