@@ -64,6 +64,7 @@ public partial class MainWindow
             await Task.Delay(3500);
             var first = View.Items[gridOffsetIndex].Best;
             var family = View.Items.Take(8).Select(x => x.Best).ToList();
+            _vCts?.Cancel();          // the picture's own look-up (which finds no sets offline) mustn't replace the test's strip
             BuildStrip(first, new(), family, CancellationToken.None);
             await Task.Delay(800); Shot("08-viewer");
             if (_vStripHost?.Visibility != Visibility.Visible) AppLog.Error("Self-test: the parent/child strip didn't show.");
