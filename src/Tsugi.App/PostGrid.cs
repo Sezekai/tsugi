@@ -103,7 +103,7 @@ public sealed class PostGrid : FrameworkElement
         double width = ActualWidth - 2 * Pad;
         if (width < 40) { _layout = null; InvalidateVisual(); return; }
         int anchor = -1; double anchorDy = 0;
-        if (keep && _layout is not null && _visible.Count > 0) { anchor = _visible[0]; if (anchor < _layout.Count) anchorDy = _layout.Y[anchor] - _offset; else anchor = -1; }
+        if (keep && _offset > 0.5 && _layout is not null && _visible.Count > 0) { anchor = _visible[0]; if (anchor < _layout.Count) anchorDy = _layout.Y[anchor] - _offset; else anchor = -1; }
         int n = _items.Count;
         var specs = new ItemSpec[n];
         for (int i = 0; i < n; i++)
