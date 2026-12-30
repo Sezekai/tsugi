@@ -69,7 +69,15 @@ public sealed class PostGrid : FrameworkElement
     public PostGrid()
     {
         Focusable = true; FocusVisualStyle = null; ClipToBounds = true;
-        SizeChanged += (_, _) => Relayout(true);
+        // the tiles' places only depend on the width: a change of height (the header sliding away, the window's height) only
+        // moves the bottom edge, so nothing is worked out again (with half a million tiles that took a long while, every frame)
+        SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged || _layout is null) { Relayout(true); return; }
+            double clamped = Math.Clamp(_offset, 0, MaxOffset);
+            if (clamped != _offset) { _offset = _target = clamped; ByLayout = true; OffsetChanged?.Invoke(); ByLayout = false; }
+            InvalidateVisual();
+        };
     }
 
     public void SetItems(List<Entry> items, bool keepPosition)
@@ -86,8 +94,12 @@ public sealed class PostGrid : FrameworkElement
     private bool IsList => _mode == "List";
     private double RowH => Math.Clamp(_tile * 0.3, 44, 160);
 
+    /// <summary>How many times the tiles have been laid out (the self-test checks scrolling doesn't do it).</summary>
+    public int RelayoutCount { get; private set; }
+
     private void Relayout(bool keep = true)
     {
+        RelayoutCount++;
         double width = ActualWidth - 2 * Pad;
         if (width < 40) { _layout = null; InvalidateVisual(); return; }
         int anchor = -1; double anchorDy = 0;
@@ -106,9 +118,12 @@ public sealed class PostGrid : FrameworkElement
         _layoutWidth = width;
         if (anchor >= 0 && anchor < _layout.Count) _offset = _target = Math.Clamp(_layout.Y[anchor] - anchorDy, 0, MaxOffset);
         else _offset = _target = Math.Clamp(_offset, 0, MaxOffset);
-        OffsetChanged?.Invoke();
+        ByLayout = true; OffsetChanged?.Invoke(); ByLayout = false;
         InvalidateVisual();
     }
+
+    /// <summary>True while the offset moves because the tiles were laid out again (not because you scrolled).</summary>
+    public bool ByLayout { get; private set; }
 
     public double ContentHeight => _layout is null ? 0 : _layout.TotalHeight + 2 * Pad;
     public double MaxOffset => Math.Max(0, ContentHeight - ActualHeight);

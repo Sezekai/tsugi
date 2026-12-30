@@ -61,6 +61,13 @@ public static class Watchdog
                 string m = del.Method.Name;
                 var inner = System.Text.RegularExpressions.Regex.Match(m, @"^<([^>]*)>");
                 what = type + "." + (inner.Success ? inner.Groups[1].Value + " (lambda)" : m);
+                // a timer: name what its Tick runs
+                if (del.Target is DispatcherTimer timer && typeof(DispatcherTimer).GetField("Tick", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(timer) is Delegate tick)
+                    what = "timer: " + string.Join(", ", tick.GetInvocationList().Select(h =>
+                    {
+                        var hm = System.Text.RegularExpressions.Regex.Match(h.Method.Name, @"^<([^>]*)>");
+                        return (h.Method.DeclaringType?.Name ?? "?").Split('+')[0] + "." + (hm.Success ? hm.Groups[1].Value : h.Method.Name);
+                    }));
                 // an await resuming on the window's thread: name the async method that resumed (from its state machine)
                 if (type.Contains("AwaitTaskContinuation") || type.Contains("SynchronizationContext"))
                 {

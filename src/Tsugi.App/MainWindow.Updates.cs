@@ -30,7 +30,12 @@ public partial class MainWindow
         // "Updated to X", once
         string now = AppUpdates.Current, last = _settings.LastVersion;
         if (last.Length > 0 && last != now && AppUpdater.IsNewer(now, last)) Toast($"Updated to Tsugi {now}.");
-        if (last != now) { _settings.LastVersion = now; _settings.Save(); }
+        if (last != now)
+        {
+            // 1.3.2: full refreshes moved from weekly to monthly (the old default stayed in older settings)
+            if (_settings.FullRefreshDays == 7) _settings.FullRefreshDays = 30;
+            _settings.LastVersion = now; _settings.Save();
+        }
 
         _ = Dispatcher.InvokeAsync(async () => { await Task.Delay(5000); await CheckForUpdate(quiet: true); });
         _updateTimer = new DispatcherTimer(TimeSpan.FromHours(12), DispatcherPriority.Background, async (_, _) => await CheckForUpdate(quiet: true), Dispatcher);

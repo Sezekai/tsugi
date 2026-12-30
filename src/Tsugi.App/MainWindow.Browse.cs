@@ -89,7 +89,8 @@ public partial class MainWindow
         View.ContextRequested += OnTileContext;
         View.TileSizeChanged += s => { _settings.TileSize = s; SizeSlider.Value = s; _settings.Save(); };
         View.HoverChanged += OnHover;
-        View.ScrolledPast += past => { _marks.MarkSeen(past); _seenChanged = true; };
+        // marking what's gone past as seen happens off the window's thread (jumping to the end of a big view passes thousands)
+        View.ScrolledPast += past => { _seenChanged = true; Task.Run(() => _marks.MarkSeen(past)); };
         View.HeaderClicked += k => { var cur = _current?.Sort.FirstOrDefault(); bool desc = cur?.Key == k ? !cur.Descending : true; SetSort(new() { new SortLevel(k, desc) }); };
         View.NearEnd += () => _ = LoadMoreAsync();
         SizeSlider.Value = _settings.TileSize;
@@ -591,11 +592,12 @@ public partial class MainWindow
     {
         var v = _current;
         if (v is null) return;
-        var all = _allEntries; var filters = v.Filters; var sort = v.Sort.ToList(); int seed = _randomSeed; var at = _indexedAt; var searches = _searches;
+        var all = _allEntries; var filters = v.Filters; var sort = v.Sort.ToList(); int seed = _randomSeed; var at = _indexedAt;
+        var names = _searches.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First().Name);
         var feed = v.Feed;
         Func<Entry, long?>? favOrder = feed is { KeepOrder: true } ? e => e.Copies.Select(c => feed.OrderOf(c.Key)).Where(o => o is not null).DefaultIfEmpty(null).Min() : null;
         BlendResult Work() => Blend.Apply(all, filters, sort, _marks, DateTime.UtcNow, seed,
-            e => at.TryGetValue(e.Best.Key, out long t) ? t : 0, e => e.FromSearches.Count > 0 ? searches.FirstOrDefault(x => x.Id == e.FromSearches.First())?.Name ?? "" : "", favOrder);
+            e => at.TryGetValue(e.Best.Key, out long t) ? t : 0, e => e.FromSearches.Count > 0 && names.TryGetValue(e.FromSearches.First(), out var nm) ? nm : "", favOrder);
         int gen = ++_applyGen;
         if (all.Count < BigView) { ShowApplied(v, Work(), keepPosition); return; }
         Task.Run(Work).ContinueWith(t => { if (gen == _applyGen && _current == v && t.Exception is null) ShowApplied(v, t.Result, keepPosition); }, TaskScheduler.FromCurrentSynchronizationContext());
@@ -1145,16 +1147,18 @@ public partial class MainWindow
             ResultsHead.Measure(new Size(ResultsHead.ActualWidth > 0 ? ResultsHead.ActualWidth : 800, double.PositiveInfinity));
             full = ResultsHead.DesiredSize.Height + ResultsHead.Margin.Top;
         }
-        var anim = new System.Windows.Media.Animation.DoubleAnimation(show ? 0 : full, show ? full : 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = new System.Windows.Media.Animation.QuadraticEase() };
-        anim.Completed += (_, _) => { if (_headShown) { ResultsHead.BeginAnimation(MaxHeightProperty, null); ResultsHead.MaxHeight = double.PositiveInfinity; } };
-        ResultsHead.BeginAnimation(MaxHeightProperty, anim);
+        // shown or hidden in one step: sliding it changed the window's layout every frame, which with a big view could stall it
+        ResultsHead.BeginAnimation(MaxHeightProperty, null);
+        ResultsHead.MaxHeight = show ? double.PositiveInfinity : 0;
     }
 
     private void SyncScrollBar()
     {
         double off = View.Offset, d = off - _lastOffset;
         _lastOffset = off;
-        if (off < 30) { _travel = 0; ShowHeader(true); }
+        // only your scrolling hides or shows the header (not the tiles being laid out again, which the header itself can cause)
+        if (View.ByLayout) { }
+        else if (off < 30) { _travel = 0; ShowHeader(true); }
         else if (Math.Abs(d) > 0.5)
         {
             _travel = Math.Sign(d) == Math.Sign(_travel) ? _travel + d : d;

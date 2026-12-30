@@ -89,7 +89,11 @@ public partial class MainWindow
         await Task.Delay(800);
         await Timed("Open a collection", () => OpenCategory(_categories[3]), 600);
         await Task.Delay(1500);
+        int lays = View.RelayoutCount;
         for (int k = 0; k < 3; k++) await Timed("Scroll the grid one step", () => { View.Offset += 400; }, 60);
+        await Task.Delay(1000);
+        // scrolling (and the header hiding as you do) must not lay the tiles out again
+        if (View.RelayoutCount != lays) AppLog.Error($"Self-test: scrolling laid the tiles out again {View.RelayoutCount - lays} times.");
         // Back from a set opened far down a long view returns to the same picture (not one nearer the top)
         {
             int far = Math.Min(View.Items.Count - 10, 3000);
