@@ -127,7 +127,7 @@ public static class Dialog
     }
 
     /// <summary>A dialog around any content: a title, the content (scrolls when tall), Cancel and the action. True when the action was chosen.</summary>
-    public static bool Custom(Window owner, string title, FrameworkElement content, string? action, string? cancel = "Cancel")
+    public static bool Custom(Window owner, string title, FrameworkElement content, string? action, string? cancel = "Cancel", Func<bool>? canFinish = null)
     {
         var w = new Window
         {
@@ -146,8 +146,10 @@ public static class Dialog
         if (action is not null)
         {
             var go = new Button { Content = action, IsDefault = false, Style = (Style)Application.Current.Resources["Primary"] };
-            go.Click += (_, _) => { ok = true; w.Close(); };
+            go.Click += (_, _) => { if (canFinish is not null && !canFinish()) return; ok = true; w.Close(); };
             buttons.Children.Add(go);
+            // Enter in a text box finishes (when the content allows)
+            w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter && e.OriginalSource is TextBox && canFinish is not null) { e.Handled = true; if (canFinish()) { ok = true; w.Close(); } } };
         }
         DockPanel.SetDock(buttons, Dock.Bottom); dock.Children.Add(buttons);
         dock.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });

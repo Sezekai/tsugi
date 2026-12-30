@@ -134,11 +134,14 @@ public partial class MainWindow
         TagBtn("Find similar…", () => OnFindSimilar(this, new RoutedEventArgs()), "Ghost", "Saved tags that look like the same search (spelling, sites), to merge or delete");
         TagBtn(allShown ? "Untick these" : "Tick all shown", () => { if (allShown) _mgTags.ExceptWith(shownTags.Select(s => s.Id)); else _mgTags.UnionWith(shownTags.Select(s => s.Id)); FillManage(); }, "Ghost");
         if (_mgFilter == -2)
+        {
+            TagBtn("Go through them…", ReviewDuplicates, "Outline", "One group at a time: choose which to keep. Nothing is deleted until you've been through them all or stop.");
             TagBtn("Tick the copies", () =>
             {
                 foreach (var g in DuplicateGroups()) _mgTags.UnionWith(g.Skip(1).Select(x => x.Id));
                 FillManage();
-            }, "Outline", "Ticks every copy, leaving the first of each (no number on its name, the oldest). Delete them and their collections join the one kept.");
+            }, "Ghost", "Ticks every copy, leaving the first of each (no number on its name, the oldest). Delete them and their collections join the one kept.");
+        }
         if (_mgTags.Count == 0) return;
         TagBtn("Add to collection ▾", () => CollectionPicker(_mgTagBar.Children[^1] as FrameworkElement, add: true), "Outline", "Put the ticked saved tags in a collection (they stay in their others)");
         TagBtn("Take out of ▾", () => CollectionPicker(_mgTagBar.Children[^1] as FrameworkElement, add: false), "Outline", "Take the ticked saved tags out of a collection");
@@ -184,6 +187,28 @@ public partial class MainWindow
         }
         RefreshSearches(); FillManage();
         Toast(add ? $"{n:N0} added to {c.Name}." : $"{n:N0} taken out of {c.Name}.");
+    }
+
+    /// <summary>The saved tags with the same tags as another, a group at a time (the cleaning up happens at the end).</summary>
+    private void ReviewDuplicates()
+    {
+        var groups = DuplicateGroups();
+        if (groups.Count == 0) { Toast("No saved tags have the same tags as another."); return; }
+        ReviewSimilar(groups.Select(g => (g.Cast<object>().ToList(), g.Skip(1).Select(x => ((object)g[0], (object)x, SimilarWhy.SameTags)).ToList())).ToList(),
+            o => o is SavedSearch x ? $"{x.Name}  ·  {_countCache.GetValueOrDefault(x.Id):N0} posts" + (_categories.Where(c => x.Categories.Contains(c.Id)).Select(c => c.Name).ToList() is { Count: > 0 } cn ? "  ·  in " + string.Join(", ", cn) : "") : "",
+            keep: (k, drop) =>
+            {
+                var t = (SavedSearch)k;
+                foreach (var d in drop.Cast<SavedSearch>()) { t.Categories.UnionWith(d.Categories); _db.DeleteSearch(d.Id); }
+                _db.SaveSearch(t);
+            },
+            merge: (k, drop) =>
+            {
+                var t = (SavedSearch)k;
+                foreach (var d in drop.Cast<SavedSearch>()) { t.Categories.UnionWith(d.Categories); t.Pinned |= d.Pinned; _db.DeleteSearch(d.Id); }
+                _db.SaveSearch(t);
+            },
+            done: () => { _mgTags.Clear(); RefreshSearches(); if (_screen == "Manage") FillManage(); });
     }
 
     private void DeleteTickedCollections()

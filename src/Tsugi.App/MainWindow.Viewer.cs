@@ -52,6 +52,29 @@ public partial class MainWindow
     private string _vStripTab = "";
     private readonly Dictionary<string, (string label, List<Post> posts)> _vSets = new();
     private ViewState? _vHereView;
+    private Button? _vFavBtn, _vQueueBtn;
+
+    /// <summary>The Favourite and Add to queue buttons show whether this picture is a favourite (red heart, "Favourited") and in a
+    /// queue (green, a tick, "In queue").</summary>
+    private void UpdateViewerMarks()
+    {
+        if (VEntry is not { } e) return;
+        bool fav = _marks.Favourited(e);
+        bool queued = _marks.InQueue(e);
+        void Set(Button? b, bool on, string glyphOn, string glyphOff, string textOn, string textOff, Brush? bg, Brush? fg, Brush? glyphFg)
+        {
+            if (b?.Content is not StackPanel sp || sp.Children.Count < 2) return;
+            ((TextBlock)sp.Children[0]).Text = on ? glyphOn : glyphOff;
+            ((TextBlock)sp.Children[0]).Foreground = on && glyphFg is not null ? glyphFg : (Brush)Ui.R("Text");
+            ((TextBlock)sp.Children[1]).Text = on ? textOn : textOff;
+            ((TextBlock)sp.Children[1]).Foreground = on && fg is not null ? fg : (Brush)Ui.R("Text");
+            if (on && bg is not null) { b.Background = bg; b.BorderBrush = bg; } else { b.ClearValue(Control.BackgroundProperty); b.ClearValue(Control.BorderBrushProperty); }
+        }
+        var red = new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x5A));
+        Set(_vFavBtn, fav, "\uEB52", "\uEB51", "Favourited", "Favourite", null, null, red);
+        var green = new SolidColorBrush(Color.FromRgb(0x2E, 0x9E, 0x5B));
+        Set(_vQueueBtn, queued, "\uE73E", "\uE710", "In queue", "Add to queue", green, Brushes.White, Brushes.White);
+    }
     /// <summary>The strip hidden with P: stays hidden until P again or the viewer closes.</summary>
     private bool _vStripOff;
 
@@ -121,7 +144,7 @@ public partial class MainWindow
         _vCounter = new TextBlock { Foreground = Ui.R("Sec"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         DockPanel.SetDock(_vCounter, Dock.Left); top.Children.Add(_vCounter);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        void Act(string glyph, string label, Action a, string tip, bool primary = false)
+        Button Act(string glyph, string label, Action a, string tip, bool primary = false)
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
             sp.Children.Add(new TextBlock { Text = glyph, FontFamily = Ui.Icons, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 0) });
@@ -130,10 +153,17 @@ public partial class MainWindow
             if (primary) b.Style = Ui.S("Primary");
             b.Click += (_, _) => a();
             actions.Children.Add(b);
+            return b;
         }
         Act("\uE896", "Download", () => { if (VEntry is { } e) _ = SaveAs(e.Best); }, "Save the original with the Save As dialog (D)", true);
-        Act("\uE710", "Add to queue", () => { if (VEntry is { } e) AddToQueue(new() { e.Best }); }, "Add to a download queue (Q)");
-        Act("\uEB51", "Favourite", () => { if (VEntry is { } e) _ = Favourite(new() { e }); }, "Favourite on your accounts (V)");
+        _vQueueBtn = Act("\uE710", "Add to queue", () => { if (VEntry is { } e) AddToQueue(new() { e.Best }); }, "Add to a download queue, or see and change the queues it's in (Q)");
+        _vFavBtn = Act("\uEB51", "Favourite", () =>
+        {
+            if (VEntry is not { } e) return;
+            var favs = e.Copies.Where(c => _marks.Favourited(c)).ToList();
+            var t = favs.Count > 0 ? Unfavourite(favs) : Favourite(new() { e });
+            t.ContinueWith(_ => UpdateViewerMarks(), TaskScheduler.FromCurrentSynchronizationContext());
+        }, "Favourite on your accounts, or click again to take it out (V)");
         Act("\uE774", "Open on site", () => { if (CurPost is { } p) OpenPath(p.PageUrl); }, "Open this post on the site");
         Act("\uE8A9", "Panel", ToggleViewerPanel, "Show or hide the side panel (H)");
         top.Children.Add(actions);
@@ -297,6 +327,7 @@ public partial class MainWindow
         _vStage!.Show(_thumbs.Get(p), p.Width, p.Height, resetView: true);
         _vVideoBar!.Visibility = p.Kind == MediaKind.Video ? Visibility.Visible : Visibility.Collapsed;
         BuildViewerPanel(e, p, null, null, null, null, null);
+        UpdateViewerMarks();
         // the strip stays while the next picture's sets load (it's replaced when they arrive), with this picture marked;
         // inside a set, the set itself is in the strip from the start
         if (_current is { Kind: "set", Fixed: { } setItems } here && _vHereView != here)
@@ -520,17 +551,7 @@ public partial class MainWindow
         if (p.ParentId is long par) Info("Parent", $"#{par}");
         if (_marks.Owned(p) is { } own) Info("You have it", own);
         if (e.FromSearches.Count > 0) Info("From", string.Join(", ", e.FromSearches.Select(NameOfSearch)));
-        {
-            // your favourite on its sites, and the way to take it out (or add it)
-            var favs = e.Copies.Where(c => _marks.Favourited(c)).ToList();
-            var favRow = new StackPanel { Orientation = Orientation.Horizontal };
-            favRow.Children.Add(new TextBlock { Text = favs.Count > 0 ? string.Join(", ", favs.Select(c => Sites.Name(c.Site))) : "No", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 10, 2) });
-            var fb = new Button { Style = Ui.S("Link"), Padding = new Thickness(0), Content = favs.Count > 0 ? "Remove" : "Favourite", VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = favs.Count > 0 ? "Take it out of your favourites on " + string.Join(", ", favs.Select(c => Sites.Name(c.Site))) : "Favourite it on your accounts (V)" };
-            fb.Click += (_, _) => { if (favs.Count > 0) _ = Unfavourite(favs); else _ = Favourite(new() { e }).ContinueWith(_ => { if (CurPost == p) ShowInViewer(_vIndex); }, TaskScheduler.FromCurrentSynchronizationContext()); };
-            favRow.Children.Add(fb);
-            Info("Favourited", null, favRow);
-        }
+
         s.Children.Add(info);
         // downloaded? (asks the database, so it's read in the background)
         var dlRow = new TextBlock { Foreground = Ui.R("Ok"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed };
@@ -657,10 +678,9 @@ public partial class MainWindow
     private async Task SaveTagDirect(string tag, TagKind kind)
     {
         string snake = TagText.ToSnake(tag);
-        string? name = Ui.Ask(this, "Save as tag", "The name for this saved tag. Tsugi finds the same tag on each site, then indexes its posts in the background.", tag.Replace('_', ' '), "Save tag",
-            t => t.Trim().Length == 0 ? "Give it a name." : _searches.Any(x => x.Name.Equals(t.Trim(), StringComparison.OrdinalIgnoreCase)) ? "There's already a saved tag with that name." : null);
-        if (name is null) return;
-        var d = new SavedSearch { Name = name.Trim(), CreatedUtc = DateTime.UtcNow };
+        if (AskNewSavedTag("The name for this saved tag, and its collections. Then Tsugi finds the same tag on each site and indexes its posts in the background.", tag.Replace('_', ' ')) is not { } ask) return;
+        var d = new SavedSearch { Name = ask.name, CreatedUtc = DateTime.UtcNow };
+        d.Categories.UnionWith(ask.cats);
         foreach (var s in Sites.All) d.Queries[s] = new() { TagText.ForSite(snake, s) };
         foreach (var off in _settings.DefaultOff) d.Off.Add(off);
         Toast($"Saving \"{d.Name}\": finding it on each site…");
@@ -673,7 +693,6 @@ public partial class MainWindow
         _db.SaveSearch(d);
         RefreshSearches();
         _indexer.Enqueue(d.Id, first: true);
-        if (_categories.Count > 0) EditSearch(d, categoriesOnly: true);
         Toast($"Saved \"{d.Name}\". Indexing its posts in the background.");
         if (ViewerOpen && CurPost is { } cp && VEntry is { } ve) BuildViewerPanel(ve, cp, null, null, null, null, null);
     }
@@ -895,7 +914,7 @@ public partial class MainWindow
             case Key.Space: if (video) _vVideo!.TogglePause(); return true;
             case Key.D: if (VEntry is { } e1) _ = SaveAs(e1.Best); return true;
             case Key.Q: if (VEntry is { } e2) AddToQueue(new() { e2.Best }); return true;
-            case Key.V: if (VEntry is { } e3) _ = Favourite(new() { e3 }); return true;
+            case Key.V: if (VEntry is { } e3) Favourite(new() { e3 }).ContinueWith(_ => UpdateViewerMarks(), TaskScheduler.FromCurrentSynchronizationContext()); return true;
             case Key.N: _settings.ViewerNotes = !_settings.ViewerNotes; _settings.Save(); DrawNotes(); return true;
             case Key.H: ToggleViewerPanel(); return true;
             case Key.P when mods == ModifierKeys.None: ToggleStrip(); return true;

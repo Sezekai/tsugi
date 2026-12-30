@@ -18,6 +18,8 @@ public static class Watchdog
     private static readonly FieldInfo? MethodField = typeof(DispatcherOperation).GetField("_method", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly Dictionary<string, (int count, double worst)> _seen = new();
     public static int SlowCount { get; private set; }
+    /// <summary>A line about what the window shows (screen, view, how many tiles and rows), added to slow drawing reports.</summary>
+    public static Func<string>? Context;
 
     public static void Start(Dispatcher d)
     {
@@ -51,9 +53,19 @@ public static class Watchdog
         try
         {
             if (MethodField?.GetValue(op) is Delegate del)
-                what = (del.Method.DeclaringType?.Name is { } t ? t.Split('+')[0].Split('<')[0] + "." : "") + del.Method.Name.Replace("<", "").Split('>')[0];
+            {
+                // the type's full name (Tsugi's own code or WPF's), and the method (for a lambda, the method it's written in)
+                var t = del.Method.DeclaringType;
+                string type = (t?.FullName ?? "?").Replace("+<>c__DisplayClass", "+").Replace("+<>c", "");
+                string m = del.Method.Name;
+                var inner = System.Text.RegularExpressions.Regex.Match(m, @"^<([^>]*)>");
+                what = type + "." + (inner.Success ? inner.Groups[1].Value + " (lambda)" : m);
+            }
         }
         catch { }
+        // what the window was showing, for slow drawing or layout (which doesn't name any of Tsugi's code)
+        if (Context is not null && (op.Priority is DispatcherPriority.Render or DispatcherPriority.Loaded || what.StartsWith("System.Windows")))
+            try { what += " · " + Context(); } catch { }
         SlowCount++;
         var (n, worst) = _seen.TryGetValue(what, out var s) ? s : (0, 0);
         _seen[what] = (n + 1, Math.Max(worst, ms));

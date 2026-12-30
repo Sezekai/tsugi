@@ -93,6 +93,53 @@ public partial class MainWindow
         Toast(hide ? $"{names} won't show in All saved tags (they're still in the list and their collections). Right-click to show again." : $"{names} show in All saved tags again.");
     }
 
+    // ---- saving a new saved tag: its name and collections first ----
+
+    /// <summary>One step before anything is fetched: the new saved tag's name and the collections it goes in (with a way to make
+    /// a new collection). Null if cancelled.</summary>
+    private (string name, HashSet<long> cats)? AskNewSavedTag(string text, string suggested)
+    {
+        var panel = new StackPanel { Width = 500 };
+        panel.Children.Add(Ui.Note(text));
+        var box = new TextBox { Text = suggested, Height = 36, Margin = new Thickness(0, 6, 0, 4) };
+        panel.Children.Add(box);
+        var err = new TextBlock { Foreground = Ui.R("Danger"), FontSize = Ui.Caption, Visibility = Visibility.Collapsed };
+        panel.Children.Add(err);
+        panel.Children.Add(new TextBlock { Text = "Collections", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 6) });
+        var cats = new HashSet<long>();
+        if (_settings.SideCollection > 0) cats.Add(_settings.SideCollection);   // the collection you're looking at, ticked to start with
+        var wrap = new WrapPanel();
+        var scroll = new ScrollViewer { Content = wrap, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        panel.Children.Add(scroll);
+        void Fill()
+        {
+            wrap.Children.Clear();
+            foreach (var c in _categories)
+            {
+                var sp = new StackPanel { Orientation = Orientation.Horizontal };
+                sp.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = Ui.Brush(c.Colour), Margin = new Thickness(0, 1, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+                sp.Children.Add(new TextBlock { Text = c.Name });
+                var cb = new CheckBox { Content = sp, IsChecked = cats.Contains(c.Id), Margin = new Thickness(0, 0, 16, 8) };
+                long id = c.Id;
+                cb.Checked += (_, _) => cats.Add(id); cb.Unchecked += (_, _) => cats.Remove(id);
+                wrap.Children.Add(cb);
+            }
+            if (_categories.Count == 0) wrap.Children.Add(Ui.Note("No collections yet."));
+        }
+        Fill();
+        var nc = Ui.Btn("New collection…", () => { if (NewCategory() is { } c) { cats.Add(c.Id); RefreshSearches(); Fill(); } }, "Ghost");
+        nc.HorizontalAlignment = HorizontalAlignment.Left; nc.Margin = new Thickness(-10, 4, 0, 0);
+        panel.Children.Add(nc);
+        string? Check(string t) => t.Trim().Length == 0 ? "Give it a name." : _searches.Any(x => x.Name.Equals(t.Trim(), StringComparison.OrdinalIgnoreCase)) ? "There's already a saved tag with that name." : null;
+        box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        bool ok = Dialog.Custom(this, "Save as tag", panel, "Save tag", "Cancel", () =>
+        {
+            if (Check(box.Text) is { } msg) { err.Text = msg; err.Visibility = Visibility.Visible; box.Focus(); return false; }
+            return true;
+        });
+        return ok ? (box.Text.Trim(), cats) : null;
+    }
+
     // ---- the big windows ----
 
     private void OnExpandCollections(object s, RoutedEventArgs e) => CollectionsWindow(_categories.FirstOrDefault(c => c.Id == (_current?.CategoryId ?? _settings.SideCollection))?.Id);

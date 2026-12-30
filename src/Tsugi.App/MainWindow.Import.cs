@@ -355,7 +355,7 @@ public partial class MainWindow
                 _db.SaveSearch(t);
                 _indexer.Enqueue(t.Id, full: true);
             },
-            done: () => { RefreshSearches(); OpenAll(); });
+            done: () => { RefreshSearches(); if (_current?.IsAll == true) Reload(keepPosition: true); });
     }
 
     /// <summary>Same-artist matching from what's already known: each saved tag's searches on different sites name the same artist.</summary>
@@ -374,20 +374,22 @@ public partial class MainWindow
 
     /// <summary>
     /// Goes through groups of similar searches one at a time: choose one to keep (the others go), merge them into the chosen one,
-    /// or keep them all.
+    /// or keep them all. Nothing changes while you choose: once you've been through them all (or stop, or close the window), the
+    /// choices made so far are carried out together in the background, then the lists are read again once.
     /// </summary>
     private void ReviewSimilar(List<(List<object> members, List<(object a, object b, SimilarWhy why)> links)> groups, Func<object, string> describe,
         Action<object, List<object>> keep, Action<object, List<object>> merge, Action done)
     {
-        int idx = 0, kept = 0, merged = 0, left = 0;
+        var plan = new List<(int choice, object chosen, List<object> others)>();
+        int idx = 0, left = 0;
         while (idx < groups.Count)
         {
             var (members, links) = groups[idx];
             var p = new StackPanel { Width = 640 };
-            p.Children.Add(new TextBlock { Text = $"Group {idx + 1} of {groups.Count}", Foreground = Ui.R("Faint") });
+            p.Children.Add(new TextBlock { Text = $"Group {idx + 1} of {groups.Count}" + (plan.Count > 0 ? $"  ·  {plan.Count} to change when you finish" : ""), Foreground = Ui.R("Faint") });
             foreach (var why in links.Select(l => l.why).Distinct().OrderBy(w => w))
                 p.Children.Add(new TextBlock { Text = SimilarGroup<object>.Describe(why), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
-            p.Children.Add(Ui.Note("Choose the one to keep. Keep one removes the others; Merge combines their searches into it."));
+            p.Children.Add(Ui.Note("Choose the one to keep. Keep one removes the others; Merge combines their searches into it. Nothing changes until you've been through them all or stop."));
             object chosen = members[0];
             string group = Guid.NewGuid().ToString("N");
             foreach (var m in members)
@@ -396,15 +398,31 @@ public partial class MainWindow
                 var mm = m; rb.Checked += (_, _) => chosen = mm;
                 p.Children.Add(rb);
             }
-            var choice = Dialog.Choose(this, "Similar searches", "", new[] { "Keep one", "Merge into it", "Keep all", "Stop here" }, false, p);
+            var choice = Dialog.Choose(this, "Similar saved tags", "", new[] { "Keep one", "Merge into it", "Keep all", "Stop and clean up" }, false, p);
             if (choice < 0 || choice == 3) break;
-            var others = members.Where(m => m != chosen).ToList();
-            if (choice == 0) { keep(chosen, others); kept++; }
-            else if (choice == 1) { merge(chosen, others); merged++; }
+            if (choice is 0 or 1) plan.Add((choice, chosen, members.Where(m => m != chosen).ToList()));
             else left++;
             idx++;
         }
-        Toast($"Similar searches: {kept} kept one, {merged} merged, {left} left as they were" + (idx < groups.Count ? $", {groups.Count - idx} not looked at" : "") + ".");
-        done();
+        int notSeen = groups.Count - idx;
+        if (plan.Count == 0) { Toast($"Nothing changed ({left} left as they were" + (notSeen > 0 ? $", {notSeen} not looked at" : "") + ")."); return; }
+        var job = new JobProgress("Cleaning up saved tags", plan.Count);
+        _opJob = job;
+        Task.Run(() =>
+        {
+            int n = 0;
+            foreach (var (c, chosen, others) in plan)
+            {
+                try { if (c == 0) keep(chosen, others); else merge(chosen, others); }
+                catch (Exception e) { AppLog.Warn("Cleaning up saved tags: " + e.Message); }
+                job.SetDone(++n);
+            }
+        }).ContinueWith(_ =>
+        {
+            job.Finish();
+            int kept = plan.Count(x => x.choice == 0), merged = plan.Count - kept;
+            Toast($"Saved tags cleaned up: {kept} kept one, {merged} merged, {left} left as they were" + (notSeen > 0 ? $", {notSeen} not looked at" : "") + ".");
+            done();
+        }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 }

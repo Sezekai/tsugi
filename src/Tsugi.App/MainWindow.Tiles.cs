@@ -275,10 +275,10 @@ public partial class MainWindow
     private void AddToQueue(List<Post> posts, string? suggestedName = null)
     {
         if (posts.Count == 0) { Toast("Choose or tick pictures first."); return; }
-        long? q = PickQueue(posts.Count, suggestedName);
+        long? q = PickQueue(posts.Count, suggestedName, posts);
         if (q is not long id) return;
         int added = _db.AddToQueue(id, posts);
-        Task.Run(() => _marks.RefreshQueued()).ContinueWith(_ => View.InvalidateVisual(), TaskScheduler.FromCurrentSynchronizationContext());
+        Task.Run(() => _marks.RefreshQueued()).ContinueWith(_ => { View.InvalidateVisual(); if (ViewerOpen) UpdateViewerMarks(); }, TaskScheduler.FromCurrentSynchronizationContext());
         string name = _db.Queue(id)?.Name ?? "";
         Toast($"{added:N0} added to \"{name}\"" + (added < posts.Count ? $", {posts.Count - added:N0} already there" : "") + ".");
         foreach (var p in posts.Take(200)) Remember(new HistoryEntry { Kind = HistoryKind.Queued, Title = ShortTitle(p), Detail = name, Key = p.Key, Post = p });
@@ -288,11 +288,39 @@ public partial class MainWindow
 
     /// <summary>The queue picker: one box, already focused. Typing narrows the queues; ↑ ↓ choose; Enter adds to the chosen one,
     /// or to the queue whose name you typed exactly, or makes a new queue with that name.</summary>
-    private long? PickQueue(int count, string? suggestedName)
+    private long? PickQueue(int count, string? suggestedName, List<Post>? posts = null)
     {
         long? pick = null;
         var queues = _db.Queues();
         var panel = new StackPanel { Width = 480 };
+        // the queues these pictures are in already, each with a way to take them out
+        var keys = posts?.Select(p => p.Key).ToList() ?? new();
+        var inQueues = keys.Count is > 0 and <= 50 ? _db.QueuesOf(keys) : new();
+        if (inQueues.Count > 0)
+        {
+            var box0 = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            box0.Children.Add(new TextBlock { Text = keys.Count == 1 ? "In these queues" : "Some are in these queues", FontWeight = FontWeights.SemiBold, Foreground = Ui.R("Sec"), Margin = new Thickness(0, 0, 0, 4) });
+            foreach (var (qid, qname, state) in inQueues)
+            {
+                var row = new DockPanel { Height = 34, Margin = new Thickness(0, 0, 0, 2) };
+                long id = qid;
+                var rm = Ui.Btn("Remove", () => { }, "DangerGhost", "Take " + (keys.Count == 1 ? "it" : "them") + " out of this queue");
+                rm.Click += (_, _) =>
+                {
+                    _db.RemoveItems(id, keys);
+                    row.Visibility = Visibility.Collapsed;
+                    Task.Run(() => _marks.RefreshQueued()).ContinueWith(_ => { View.InvalidateVisual(); if (ViewerOpen) UpdateViewerMarks(); }, TaskScheduler.FromCurrentSynchronizationContext());
+                    RefreshQueuesSoon();
+                    Toast($"Taken out of \"{qname}\".");
+                };
+                DockPanel.SetDock(rm, Dock.Right); row.Children.Add(rm);
+                row.Children.Add(new TextBlock { Text = "\uE73E", FontFamily = Ui.Icons, Foreground = Ui.R("Ok"), Width = 24, VerticalAlignment = VerticalAlignment.Center });
+                row.Children.Add(new TextBlock { Text = qname + (state switch { ItemState.Done => "  · downloaded", ItemState.Skipped => "  · skipped", ItemState.Failed => "  · failed", _ => "  · waiting" }), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+                box0.Children.Add(new Border { Child = row, Padding = new Thickness(10, 0, 6, 0), CornerRadius = new CornerRadius(6), Background = Ui.R("Raised") });
+            }
+            box0.Children.Add(new TextBlock { Text = "Add to another:", Foreground = Ui.R("Sec"), Margin = new Thickness(0, 10, 0, 0) });
+            panel.Children.Add(box0);
+        }
         panel.Children.Add(Ui.Note($"{Human.Count(count, "picture", "pictures")} to add. Type to find a queue, or a new name to make one; ↑ ↓ choose, Enter adds."));
         var box = new TextBox { Text = "", Padding = new Thickness(32, 0, 10, 0), Height = 36 };
         var boxWrap = new Grid { Margin = new Thickness(0, 6, 0, 8) };
@@ -334,7 +362,7 @@ public partial class MainWindow
             var exact = queues.FirstOrDefault(q => q.Name.Equals(f, StringComparison.OrdinalIgnoreCase));
             if (f.Length > 0 && exact is null) list.Children.Add(Row("\uE710", $"Make the queue \"{f}\"", "new", () => Make(f), accent: true));
             var matches = queues.Where(q => f.Length == 0 || q.Name.Contains(f, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(q => exact is not null && q.Id == exact.Id).ThenByDescending(q => q.Name.StartsWith(f, StringComparison.OrdinalIgnoreCase)).ThenByDescending(q => q.Pinned).ThenByDescending(q => q.Created).ToList();
+                .OrderByDescending(q => exact is not null && q.Id == exact.Id).ThenByDescending(q => f.Length > 0 && q.Name.StartsWith(f, StringComparison.OrdinalIgnoreCase)).ThenBy(q => q.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             foreach (var q in matches)
             {
                 long id = q.Id;
@@ -504,6 +532,7 @@ public partial class MainWindow
             catch (Exception e) { failed++; AppLog.Warn($"Favouriting {Sites.Name(p.Site)} {p.Id}: {e.Message}"); }
         }
         View.InvalidateVisual();
+        if (ViewerOpen) UpdateViewerMarks();
         return (done, failed);
     }
 }

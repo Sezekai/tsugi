@@ -83,6 +83,13 @@ public partial class MainWindow : Window
 
         SetUpGrid();
         BuildRail(); FitTitleBar(); ApplySideFolding();
+        Watchdog.Context = () =>
+        {
+            int visuals = 0;
+            void Count(DependencyObject d) { visuals++; for (int i = 0, n = VisualTreeHelper.GetChildrenCount(d); i < n && visuals < 200000; i++) Count(VisualTreeHelper.GetChild(d, i)); }
+            Count(this);
+            return $"screen {_screen}, view {_current?.Kind} \"{_current?.Title}\", {View.Items.Count:N0} tiles, viewer {(ViewerOpen ? "open" : "closed")}, {_searches.Count} saved tags, {_categories.Count} collections, {visuals:N0} things on screen, {Application.Current.Windows.Count} windows, memory {GC.GetTotalMemory(false) / 1048576:N0} MB";
+        };
         AppLog.Added += line => Dispatcher.BeginInvoke(() => { if (LogDrawer.Visibility == Visibility.Visible) AppendLog(line); if (line.Level == AppLog.Level.Error) ShowLog(); });
 
         RestoreWindow();

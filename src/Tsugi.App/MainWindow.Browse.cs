@@ -132,7 +132,16 @@ public partial class MainWindow
     private readonly DispatcherTimer _sideBuildTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
     /// <summary>Redraws the saved-tag list soon (what's indexing), without reading the counts again.</summary>
     private void BuildSideSoon() { if (!_sideBuildTimer.IsEnabled) { _sideBuildTimer.Tick -= SideBuildTick; _sideBuildTimer.Tick += SideBuildTick; _sideBuildTimer.Start(); } }
-    private void SideBuildTick(object? s, EventArgs e) { _sideBuildTimer.Stop(); BuildSide(); }
+    private string _sideBuiltFor = "";
+    private void SideBuildTick(object? s, EventArgs e)
+    {
+        _sideBuildTimer.Stop();
+        // only when what the list shows about indexing has changed (which saved tag is indexing), not on every page fetched
+        string key = $"{_indexer.Current?.Search}";
+        if (key == _sideBuiltFor) return;
+        _sideBuiltFor = key;
+        BuildSide();
+    }
 
     private void RefreshSideSoon() { if (!_sideTimer.IsEnabled) { _sideTimer.Tick -= SideTick; _sideTimer.Tick += SideTick; _sideTimer.Start(); } }
     private void SideTick(object? s, EventArgs e)
@@ -951,10 +960,9 @@ public partial class MainWindow
             OpenSaved(_searches.First(x => x.Id == d.Id));
             return;
         }
-        string? name = Ui.Ask(this, "Save as tag", "The name for this saved tag. It keeps each site's tags, the sites you turned off, and the filters and sort you have now.", d.Name, "Save tag",
-            t => t.Trim().Length == 0 ? "Give it a name." : _searches.Any(x => x.Name.Equals(t.Trim(), StringComparison.OrdinalIgnoreCase)) ? "There's already a saved tag with that name." : null);
-        if (name is null) return;
-        d.Name = name.Trim();
+        if (AskNewSavedTag("The name for this saved tag, and its collections. It keeps each site's tags, the sites you turned off, and the filters and sort you have now.", d.Name) is not { } ask) return;
+        d.Name = ask.name;
+        d.Categories.UnionWith(ask.cats);
         d.Filters = v.Filters.Clone(); d.Sort = v.Sort.ToList();
         d.CreatedUtc = DateTime.UtcNow;
         // the categories it goes in
@@ -962,7 +970,6 @@ public partial class MainWindow
         AppLog.Info($"Saved tag made: {d.Name} ({string.Join(" · ", d.Queries.Select(kv => $"{Sites.Name(kv.Key)} {string.Join(" | ", kv.Value)}"))})");
         RefreshSearches();
         _indexer.Enqueue(d.Id, first: true);
-        if (_categories.Count > 0) EditSearch(d, categoriesOnly: true);
         OpenSaved(_searches.First(x => x.Id == d.Id));
         Toast($"Saved \"{d.Name}\". Indexing its posts in the background.");
     }

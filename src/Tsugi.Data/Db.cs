@@ -504,6 +504,17 @@ CREATE INDEX IF NOT EXISTS history_key ON history(kind, key);
     public void RetryFailed(long queue) => Exec("UPDATE queue_items SET state=0, note='' WHERE queue=$q AND state IN (2, 4)", ("$q", queue));
 
     /// <summary>Every post key in any queue (to mark tiles).</summary>
+    /// <summary>The queues a post is in (any state), with its state there.</summary>
+    public List<(long queue, string name, ItemState state)> QueuesOf(IEnumerable<string> keys)
+    {
+        var l = keys.Distinct().ToList();
+        if (l.Count == 0) return new();
+        var res = new List<(long, string, ItemState)>();
+        foreach (var k in l)
+            res.AddRange(Rows("SELECT q.id, q.name, i.state FROM queue_items i JOIN queues q ON q.id=i.queue WHERE i.key=$k", r => (r.GetInt64(0), r.GetString(1), (ItemState)r.GetInt32(2)), ("$k", k)));
+        return res.GroupBy(x => x.Item1).Select(g => g.First()).ToList();
+    }
+
     public HashSet<string> QueuedKeys() => Rows("SELECT DISTINCT key FROM queue_items WHERE state IN (0, 2, 4)", r => r.GetString(0)).ToHashSet();
 
     // ---- downloads and files you already have ----
