@@ -127,10 +127,10 @@ public sealed class Downloader
                 if (next is null)
                 {
                     if (tasks.Count == 0 && Queues.Count == 0) break;
-                    await Task.Delay(200, ct);
+                    await Task.Delay(200, ct).ConfigureAwait(false);
                     continue;
                 }
-                if (tasks.Count >= Parallel) { await Task.WhenAny(tasks); continue; }
+                if (tasks.Count >= Parallel) { await Task.WhenAny(tasks).ConfigureAwait(false); continue; }
                 var item = next;
                 var af = new ActiveFile { Queue = item.Queue, Key = item.Key, Name = item.Post.Id.ToString() };
                 lock (_lock) { _active.Add(af); bySite[item.Post.Site] = bySite.GetValueOrDefault(item.Post.Site) + 1; }
@@ -138,7 +138,7 @@ public sealed class Downloader
                 ItemChanged?.Invoke(item.Queue, item.Key);
                 tasks.Add(Task.Run(async () =>
                 {
-                    try { await OneAsync(item, af, ct); }
+                    try { await OneAsync(item, af, ct).ConfigureAwait(false); }
                     finally
                     {
                         lock (_lock) { _active.Remove(af); bySite[item.Post.Site]--; }
@@ -148,7 +148,7 @@ public sealed class Downloader
                     }
                 }, ct));
             }
-            await Task.WhenAll(tasks.Where(t => !t.IsCompleted).Select(t => t.ContinueWith(_ => { })));
+            await Task.WhenAll(tasks.Where(t => !t.IsCompleted).Select(t => t.ContinueWith(_ => { }))).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
         finally
@@ -173,7 +173,7 @@ public sealed class Downloader
         {
             if (_have.Owned(p) is { } own) { Skip(item, $"You already have it: {own}"); return; }
             if (_have.Downloaded(p) is { } dl) { Skip(item, $"Already downloaded: {dl}"); return; }
-            if (p.FileUrl.Length == 0 || (p.Site == Site.Zerochan && p.FileSize == 0)) p = await _sites[p.Site].DetailsAsync(p, ct);
+            if (p.FileUrl.Length == 0 || (p.Site == Site.Zerochan && p.FileSize == 0)) p = await _sites[p.Site].DetailsAsync(p, ct).ConfigureAwait(false);
             if (_have.Owned(p) is { } own2) { Skip(item, $"You already have it: {own2}"); return; }
             var queue = QueueOf(item.Queue);
             string folder = queue?.Folder is { Length: > 0 } f ? f : Path.Combine(AppPaths.Root, "Downloads", FileNames.Safe(queue?.Name ?? "Queue"));
@@ -182,13 +182,13 @@ public sealed class Downloader
                 try { Directory.CreateDirectory(folder); }
                 catch (Exception e) { Fail(item, p, $"The folder {folder} couldn't be made ({e.Message}). If it's on a drive that isn't connected, connect it and retry."); return; }
             }
-            try { p = await _sites[p.Site].ForSavingAsync(p, ct); } catch (OperationCanceledException) { throw; } catch { }
+            try { p = await _sites[p.Site].ForSavingAsync(p, ct).ConfigureAwait(false); } catch (OperationCanceledException) { throw; } catch { }
             string name = FileNames.WebName(p);
             // a set downloaded in order: numbered so the files sort in the set's order
             if (item.Seq > 0) name = item.Seq.ToString().PadLeft(item.SeqWidth, '0') + " " + name;
             af.Name = name;
             string path = FileNames.Free(folder, name);
-            await DownloadFileAsync(p, path, af, ct);
+            await DownloadFileAsync(p, path, af, ct).ConfigureAwait(false);
             _have.Remember(p, path);
             _db.AddDownload(p, path);
             _db.SetItem(item.Queue, item.Key, ItemState.Done, path != Path.Combine(folder, name) ? $"Saved as {Path.GetFileName(path)} (the name was taken)" : "", path, p);
@@ -231,25 +231,25 @@ public sealed class Downloader
                 req.Headers.UserAgent.ParseAdd(Net.UserAgent(p.Site == Site.Zerochan ? AccountsUser(p.Site) : null));
                 req.Headers.Referrer = new Uri(Sites.PostPage(p.Site, p.Id));
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                using var resp = await Net.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+                using var resp = await Net.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
                 if ((int)resp.StatusCode == 404 && p.Site == Site.Zerochan && url.EndsWith(".jpg"))
                 {
                     url = url[..^4] + ".png";     // Zerochan originals are PNG or JPEG
                     continue;
                 }
-                if ((int)resp.StatusCode == 429) { await Task.Delay(5000 * attempt, ct); continue; }
+                if ((int)resp.StatusCode == 429) { await Task.Delay(5000 * attempt, ct).ConfigureAwait(false); continue; }
                 if (!resp.IsSuccessStatusCode) throw new IOException($"{Sites.Name(p.Site)} answered {(int)resp.StatusCode} for the file.");
                 long total = resp.Content.Headers.ContentLength ?? p.FileSize;
                 if (af is not null) { af.Total = total; Interlocked.Add(ref _bytesKnownTotal, total); }
-                using (var src = await resp.Content.ReadAsStreamAsync(cts.Token))
+                using (var src = await resp.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false))
                 using (var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
                 {
                     var buf = new byte[1 << 16];
                     var stall = Stopwatch.StartNew();
                     int n;
-                    while ((n = await ReadWithTimeout(src, buf, cts, TimeSpan.FromSeconds(60))) > 0)
+                    while ((n = await ReadWithTimeout(src, buf, cts, TimeSpan.FromSeconds(60)).ConfigureAwait(false)) > 0)
                     {
-                        await dst.WriteAsync(buf.AsMemory(0, n), cts.Token);
+                        await dst.WriteAsync(buf.AsMemory(0, n), cts.Token).ConfigureAwait(false);
                         if (af is not null) Interlocked.Add(ref af.Bytes, n);
                         long b = Interlocked.Add(ref _bytesDone, n);
                         Sample(b);
@@ -260,7 +260,7 @@ public sealed class Downloader
                 // the MD5 matches the site's, unless it's a converted video (ugoira) whose MD5 is the zip's
                 if (p.Md5.Length == 32 && p.VideoUrl.Length == 0 && !url.Contains("/sample/") && p.Site != Site.Zerochan)
                 {
-                    string h = await Md5Async(part, ct);
+                    string h = await Md5Async(part, ct).ConfigureAwait(false);
                     if (!h.Equals(p.Md5, StringComparison.OrdinalIgnoreCase)) throw new IOException("The file that arrived isn't the one the site lists (its MD5 is different), so it wasn't kept.");
                 }
                 if (File.Exists(path)) path = FileNames.Free(Path.GetDirectoryName(path)!, Path.GetFileName(path));
@@ -273,7 +273,7 @@ public sealed class Downloader
                 last = e;
                 TryDelete(part);
                 if (af is not null) { Interlocked.Add(ref _bytesDone, -Interlocked.Exchange(ref af.Bytes, 0)); }
-                if (attempt < 3) await Task.Delay(1500 * attempt, ct);
+                if (attempt < 3) await Task.Delay(1500 * attempt, ct).ConfigureAwait(false);
             }
         }
         throw last ?? new IOException("The download failed.");
@@ -286,7 +286,7 @@ public sealed class Downloader
     {
         using var t = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
         t.CancelAfter(timeout);
-        try { return await s.ReadAsync(buf, t.Token); }
+        try { return await s.ReadAsync(buf, t.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (!cts.IsCancellationRequested) { throw new IOException($"Nothing arrived for {timeout.TotalSeconds:0} s, so the download was given up."); }
     }
 
@@ -304,7 +304,7 @@ public sealed class Downloader
     public static async Task<string> Md5Async(string path, CancellationToken ct)
     {
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 16, FileOptions.SequentialScan);
-        var h = await MD5.HashDataAsync(fs, ct);
+        var h = await MD5.HashDataAsync(fs, ct).ConfigureAwait(false);
         return Convert.ToHexString(h).ToLowerInvariant();
     }
 

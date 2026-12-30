@@ -68,6 +68,11 @@ public partial class MainWindow
             BuildStrip(first, new(), family, CancellationToken.None);
             await Task.Delay(800); Shot("08-viewer");
             if (_vStripHost?.Visibility != Visibility.Visible) AppLog.Error("Self-test: the parent/child strip didn't show.");
+            if (VEntry is { } ve0)
+            {
+                string qText = (_vQueueBtn?.Content as StackPanel)?.Children.OfType<TextBlock>().LastOrDefault()?.Text ?? "";
+                if (_marks.InQueue(ve0) != (qText == "In queue")) AppLog.Error($"Self-test: the viewer's queue button says \"{qText}\" for a picture that is{(_marks.InQueue(ve0) ? "" : "n't")} queued.");
+            }
             ToggleViewerPanel(); await Task.Delay(500); Shot("09-viewer-no-panel"); ToggleViewerPanel();
             // into the set, then Back to the picture, then Back to the grid
             var before = _current;

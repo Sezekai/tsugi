@@ -24,7 +24,7 @@ public sealed class GelbooruClient : SiteClient
     {
         string q = query.Trim();
         if (cursor is { Length: > 0 }) q += " id:<" + cursor;
-        using var doc = await GetJson($"{Base}?page=dapi&s=post&q=index&json=1&limit={Limit}&tags={Net.Enc(q)}{Auth}", ct);
+        using var doc = await GetJson($"{Base}?page=dapi&s=post&q=index&json=1&limit={Limit}&tags={Net.Enc(q)}{Auth}", ct).ConfigureAwait(false);
         var root = doc.RootElement;
         int? total = root.TryProp("@attributes", out var at) ? at.IntOrNull("count") : null;
         var posts = new List<Post>();
@@ -97,7 +97,7 @@ public sealed class GelbooruClient : SiteClient
         for (int i = 0; i < unknown.Count; i += 80)
         {
             var chunk = unknown.Skip(i).Take(80).ToList();
-            using var doc = await GetJson($"{Base}?page=dapi&s=tag&q=index&json=1&limit=100&names={Net.Enc(string.Join(' ', chunk))}{Auth}", ct);
+            using var doc = await GetJson($"{Base}?page=dapi&s=tag&q=index&json=1&limit=100&names={Net.Enc(string.Join(' ', chunk))}{Auth}", ct).ConfigureAwait(false);
             if (doc.RootElement.TryProp("tag", out var arr) && arr.ValueKind == JsonValueKind.Array)
                 foreach (var e in arr.Items()) Kinds[e.Str("name")] = Kind(e.Int("type"));
             foreach (var t in chunk) Kinds.TryAdd(t, TagKind.General);
@@ -111,7 +111,7 @@ public sealed class GelbooruClient : SiteClient
 
     public override async Task<int?> CountAsync(string query, CancellationToken ct)
     {
-        using var doc = await GetJson($"{Base}?page=dapi&s=post&q=index&json=1&limit=0&tags={Net.Enc(query)}{Auth}", ct);
+        using var doc = await GetJson($"{Base}?page=dapi&s=post&q=index&json=1&limit=0&tags={Net.Enc(query)}{Auth}", ct).ConfigureAwait(false);
         return doc.RootElement.TryProp("@attributes", out var at) ? at.IntOrNull("count") : null;
     }
 
@@ -119,14 +119,14 @@ public sealed class GelbooruClient : SiteClient
     {
         string t = TagText.ToSnake(text);
         if (t.Length == 0) return new();
-        using var doc = await GetJson($"{Base}?page=dapi&s=tag&q=index&json=1&limit=12&orderby=count&name_pattern={Net.Enc(t)}%25{Auth}", ct);
+        using var doc = await GetJson($"{Base}?page=dapi&s=tag&q=index&json=1&limit=12&orderby=count&name_pattern={Net.Enc(t)}%25{Auth}", ct).ConfigureAwait(false);
         if (!doc.RootElement.TryProp("tag", out var arr) || arr.ValueKind != JsonValueKind.Array) return new();
         return arr.Items().Select(e => new TagHit(e.Str("name"), e.Int("count"), Kind(e.Int("type")))).ToList();
     }
 
     public override async Task<List<Comment>> CommentsAsync(long id, CancellationToken ct)
     {
-        string xml = await GetText($"{Base}?page=dapi&s=comment&q=index&post_id={id}{Auth}", ct);
+        string xml = await GetText($"{Base}?page=dapi&s=comment&q=index&post_id={id}{Auth}", ct).ConfigureAwait(false);
         try
         {
             return XDocument.Parse(xml).Descendants("comment").Select(c => new Comment(
@@ -141,7 +141,7 @@ public sealed class GelbooruClient : SiteClient
     {
         try
         {
-            string xml = await GetText($"{Base}?page=dapi&s=note&q=index&post_id={id}{Auth}", ct);
+            string xml = await GetText($"{Base}?page=dapi&s=note&q=index&post_id={id}{Auth}", ct).ConfigureAwait(false);
             return XDocument.Parse(xml).Descendants("note").Select(n => new Note(
                 (int?)n.Attribute("x") ?? 0, (int?)n.Attribute("y") ?? 0, (int?)n.Attribute("width") ?? 0, (int?)n.Attribute("height") ?? 0,
                 (string?)n.Attribute("body") ?? "")).ToList();
@@ -152,7 +152,7 @@ public sealed class GelbooruClient : SiteClient
     public override async Task<string?> TestAsync(CancellationToken ct)
     {
         if (Auth.Length == 0) return "Not signed in: add your Gelbooru API key and user ID (gelbooru.com → My Account → Options → API Access Credentials).";
-        try { await SearchAsync("rating:general", null, ct); return null; }
+        try { await SearchAsync("rating:general", null, ct).ConfigureAwait(false); return null; }
         catch (SiteException e) { return e.Message; }
     }
 
@@ -166,7 +166,7 @@ public sealed class GelbooruClient : SiteClient
     public override async Task<string?> SignInWebAsync(string user, string password, CancellationToken ct)
     {
         var (status, body, cookies) = await Net.WebAsync($"{Base}?page=account&s=login&code=00",
-            new Dictionary<string, string> { ["user"] = user, ["pass"] = password, ["submit"] = "Log in" }, null, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Tsugi", ct);
+            new Dictionary<string, string> { ["user"] = user, ["pass"] = password, ["submit"] = "Log in" }, null, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Tsugi", ct).ConfigureAwait(false);
         string? id = cookies["user_id"]?.Value, hash = cookies["pass_hash"]?.Value;
         if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(hash))
             return status is 200 or 302 ? "Gelbooru didn't sign you in: check the user name and password." : $"Gelbooru answered {status}.";
@@ -179,16 +179,16 @@ public sealed class GelbooruClient : SiteClient
     public override async Task UnfavouriteAsync(long id, CancellationToken ct)
     {
         if (!CanFavourite) throw new SiteException(Site, "Sign in to Gelbooru's website in Settings → Accounts to change favourites there.", needsSignIn: true);
-        await Net.Gates[Site].WaitAsync(ct);
-        var (status, _, _) = await Net.WebAsync($"https://gelbooru.com/index.php?page=favorites&s=delete&id={id}", null, Me.Cookie, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Tsugi", ct);
+        await Net.Gates[Site].WaitAsync(ct).ConfigureAwait(false);
+        var (status, _, _) = await Net.WebAsync($"https://gelbooru.com/index.php?page=favorites&s=delete&id={id}", null, Me.Cookie, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Tsugi", ct).ConfigureAwait(false);
         if (status is not (200 or 301 or 302)) throw new SiteException(Site, $"Gelbooru didn't remove the favourite ({status}).", rateLimited: status == 429);
     }
 
     public override async Task FavouriteAsync(long id, CancellationToken ct)
     {
         if (!CanFavourite) throw new SiteException(Site, "Sign in to Gelbooru's website in Settings → Accounts to favourite there.", needsSignIn: true);
-        await Net.Gates[Site].WaitAsync(ct);
-        var (status, body, _) = await Net.WebAsync($"https://gelbooru.com/public/addfav.php?id={id}", null, Me.Cookie, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Tsugi", ct);
+        await Net.Gates[Site].WaitAsync(ct).ConfigureAwait(false);
+        var (status, body, _) = await Net.WebAsync($"https://gelbooru.com/public/addfav.php?id={id}", null, Me.Cookie, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Tsugi", ct).ConfigureAwait(false);
         // Gelbooru answers 1 (already a favourite), 2 (not signed in) or 3 (added)
         string b = body.Trim();
         if (status != 200) throw new SiteException(Site, $"Gelbooru didn't take the favourite ({status}).", rateLimited: status == 429);

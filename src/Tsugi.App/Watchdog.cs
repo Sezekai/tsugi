@@ -16,6 +16,7 @@ public static class Watchdog
     public const double LimitMs = 120;
     private static readonly Stack<(DispatcherOperation op, long start)> _running = new();
     private static readonly FieldInfo? MethodField = typeof(DispatcherOperation).GetField("_method", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo? ArgsField = typeof(DispatcherOperation).GetField("_args", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly Dictionary<string, (int count, double worst)> _seen = new();
     public static int SlowCount { get; private set; }
     /// <summary>A line about what the window shows (screen, view, how many tiles and rows), added to slow drawing reports.</summary>
@@ -60,6 +61,20 @@ public static class Watchdog
                 string m = del.Method.Name;
                 var inner = System.Text.RegularExpressions.Regex.Match(m, @"^<([^>]*)>");
                 what = type + "." + (inner.Success ? inner.Groups[1].Value + " (lambda)" : m);
+                // an await resuming on the window's thread: name the async method that resumed (from its state machine)
+                if (type.Contains("AwaitTaskContinuation") || type.Contains("SynchronizationContext"))
+                {
+                    object? arg = ArgsField?.GetValue(op);
+                    string? found = null;
+                    for (int depth = 0; depth < 3 && arg is not null && found is null; depth++)
+                    {
+                        string tn = arg is Delegate d2 ? (d2.Target?.GetType().FullName ?? d2.Method.DeclaringType?.FullName ?? "") : arg.GetType().FullName ?? "";
+                        var am = System.Text.RegularExpressions.Regex.Match(tn, @"([\w.]+)\+<(\w+)>d__");
+                        if (am.Success) found = am.Groups[1].Value.Split('.').Last() + "." + am.Groups[2].Value + " (after an await)";
+                        arg = arg is Delegate d3 ? d3.Target : null;
+                    }
+                    if (found is not null) what = found;
+                }
             }
         }
         catch { }

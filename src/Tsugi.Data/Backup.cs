@@ -74,14 +74,14 @@ public sealed class Backups
                         do
                         {
                             Progress.Current = $"{Sites.Name(site)} favourites · {ba.Favourites.Count:N0} so far";
-                            var page = await client.SearchAsync(fq, cursor, ct);
+                            var page = await client.SearchAsync(fq, cursor, ct).ConfigureAwait(false);
                             ba.Favourites.AddRange(page.Posts);
                             Progress.Step(page.Posts.Count);
                             cursor = page.Next;
                         } while (cursor is not null);
                         _db.AddFavs(ba.Favourites);
                     }
-                    try { ba.SavedSearches = await client.SavedSearchesAsync(ct); } catch (SiteException) { }
+                    try { ba.SavedSearches = await client.SavedSearchesAsync(ct).ConfigureAwait(false); } catch (SiteException) { }
                     ba.Read = DateTime.UtcNow;
                 }
                 catch (OperationCanceledException) { throw; }
@@ -103,7 +103,7 @@ public sealed class Backups
         {
             var entry = zip.CreateEntry("tsugi-backup.json", CompressionLevel.Optimal);
             using var w = entry.Open();
-            await JsonSerializer.SerializeAsync(w, data, new JsonSerializerOptions(Db.Json) { WriteIndented = true }, ct);
+            await JsonSerializer.SerializeAsync(w, data, new JsonSerializerOptions(Db.Json) { WriteIndented = true }, ct).ConfigureAwait(false);
         }
         File.Move(tmp, path);
         // keep the newest few (Tsugi's own files, so a normal delete)

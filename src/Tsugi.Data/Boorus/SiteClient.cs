@@ -38,7 +38,7 @@ public abstract class SiteClient
     {
         long root = p.ParentId ?? (p.HasChildren ? p.Id : 0);
         if (root == 0) return new();
-        var page = await SearchAsync($"parent:{root}", null, ct);
+        var page = await SearchAsync($"parent:{root}", null, ct).ConfigureAwait(false);
         return page.Posts.Where(x => x.Id != p.Id).ToList();
     }
     public virtual Task<ArtistInfo?> ArtistAsync(string tag, CancellationToken ct) => Task.FromResult<ArtistInfo?>(null);

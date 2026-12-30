@@ -29,9 +29,9 @@ public sealed class ZerochanClient : SiteClient
         int page = int.TryParse(cursor, out int pg) ? pg : 1;
         string text;
         // "fav:name" is someone's favourites (Zerochan keeps them at /fav/name)
-        if (query.StartsWith("fav:", StringComparison.OrdinalIgnoreCase)) return await FavPageAsync(query[4..].Trim(), page, ct);
+        if (query.StartsWith("fav:", StringComparison.OrdinalIgnoreCase)) return await FavPageAsync(query[4..].Trim(), page, ct).ConfigureAwait(false);
         string path = PathOf(query);
-        try { text = await GetText($"{Base}/{path}?json&l={Limit}&p={page}&s=id", ct); }
+        try { text = await GetText($"{Base}/{path}?json&l={Limit}&p={page}&s=id", ct).ConfigureAwait(false); }
         catch (SiteException e) when (e.Message.Contains("404")) { return new SearchPage(new(), null, 0); }
         JsonDocument doc;
         try { doc = Net.ParseLenient(text); }
@@ -56,7 +56,7 @@ public sealed class ZerochanClient : SiteClient
     private async Task<SearchPage> FavPageAsync(string user, int page, CancellationToken ct)
     {
         string html;
-        try { html = await GetText($"{Base}/fav/{Uri.EscapeDataString(user)}?p={page}", ct); }
+        try { html = await GetText($"{Base}/fav/{Uri.EscapeDataString(user)}?p={page}", ct).ConfigureAwait(false); }
         catch (SiteException e) when (e.Message.Contains("404")) { return new SearchPage(new(), null, 0); }
         var names = new Dictionary<long, string>();
         foreach (Match m in FavName.Matches(html)) names.TryAdd(long.Parse(m.Groups[2].Value), System.Net.WebUtility.HtmlDecode(Regex.Unescape(m.Groups[1].Value)));
@@ -86,15 +86,15 @@ public sealed class ZerochanClient : SiteClient
         using var gate = new SemaphoreSlim(8);
         await Task.WhenAll(posts.Where(p => p.Width == 0).Select(async p =>
         {
-            await gate.WaitAsync(ct);
+            await gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                var (w, h) = await Net.ImageSizeAsync(p.SampleUrl, ct);
+                var (w, h) = await Net.ImageSizeAsync(p.SampleUrl, ct).ConfigureAwait(false);
                 if (w > 0) { p.Width = w; p.Height = h; SizeCache[p.Id] = (w, h); }
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { }
             finally { gate.Release(); }
-        }));
+        })).ConfigureAwait(false);
         var total = Regex.Match(html, @"data-total=""(\d+)""");
         int pages = total.Success ? int.Parse(total.Groups[1].Value) : page;
         return new SearchPage(posts, page < pages && posts.Count > 0 ? (page + 1).ToString() : null);
@@ -108,14 +108,14 @@ public sealed class ZerochanClient : SiteClient
         if (query.StartsWith("fav:", StringComparison.OrdinalIgnoreCase))
         {
             // "page 1 of 31" at 24 a page: the last page is read for the exact number
-            try { html = await GetText($"{Base}/fav/{Uri.EscapeDataString(query[4..].Trim())}", ct); } catch (SiteException) { return null; }
+            try { html = await GetText($"{Base}/fav/{Uri.EscapeDataString(query[4..].Trim())}", ct).ConfigureAwait(false); } catch (SiteException) { return null; }
             var t = Regex.Match(html, @"data-total=""(\d+)""");
             if (!t.Success) return FavItem.Matches(html).Select(m => m.Groups[2].Value).Distinct().Count();
             int pages = int.Parse(t.Groups[1].Value);
-            try { var last = await GetText($"{Base}/fav/{Uri.EscapeDataString(query[4..].Trim())}?p={pages}", ct); return (pages - 1) * 24 + FavItem.Matches(last).Select(m => m.Groups[2].Value).Distinct().Count(); }
+            try { var last = await GetText($"{Base}/fav/{Uri.EscapeDataString(query[4..].Trim())}?p={pages}", ct).ConfigureAwait(false); return (pages - 1) * 24 + FavItem.Matches(last).Select(m => m.Groups[2].Value).Distinct().Count(); }
             catch (SiteException) { return pages * 24; }
         }
-        try { html = await GetText($"{Base}/{PathOf(query)}", ct); }
+        try { html = await GetText($"{Base}/{PathOf(query)}", ct).ConfigureAwait(false); }
         catch (SiteException e) when (e.Message.Contains("404")) { return 0; }
         var m = Regex.Match(html, @"Zerochan has ([\d,]+) ");
         if (!m.Success) m = Regex.Match(html, @"([\d,]+) [^<>]{0,80}? images");
@@ -151,7 +151,7 @@ public sealed class ZerochanClient : SiteClient
     public override async Task<Post> DetailsAsync(Post p, CancellationToken ct)
     {
         if (p.FileUrl.Length > 0 && p.FileSize > 0) return p;
-        string text = await GetText($"{Base}/{p.Id}?json", ct);
+        string text = await GetText($"{Base}/{p.Id}?json", ct).ConfigureAwait(false);
         using var doc = Net.ParseLenient(text);
         var e = doc.RootElement;
         p.FileUrl = e.Str("full");
@@ -170,7 +170,7 @@ public sealed class ZerochanClient : SiteClient
     /// <summary>The post's real date, read from its web page (Zerochan's API has none). Used to improve date estimates.</summary>
     public async Task<DateTime?> RealDateAsync(long id, CancellationToken ct)
     {
-        string html = await GetText($"{Base}/{id}", ct);
+        string html = await GetText($"{Base}/{id}", ct).ConfigureAwait(false);
         var m = Regex.Match(html, "datePublished\"\\s*:\\s*\"([^\"]+)\"");
         return m.Success ? Utc(m.Groups[1].Value) : null;
     }
@@ -178,7 +178,7 @@ public sealed class ZerochanClient : SiteClient
     public override async Task<List<TagHit>> SuggestAsync(string text, CancellationToken ct)
     {
         if (text.Trim().Length < 2) return new();
-        string body = await GetText($"{Base}/suggest?json&q={Net.Enc(TagText.ToTitle(text))}&limit=12", ct);
+        string body = await GetText($"{Base}/suggest?json&q={Net.Enc(TagText.ToTitle(text))}&limit=12", ct).ConfigureAwait(false);
         using var doc = Net.ParseLenient(body);
         if (!doc.RootElement.TryProp("suggestions", out var arr) || arr.ValueKind != JsonValueKind.Array) return new();
         return arr.Items().Select(e => new TagHit(e.Str("value"), e.Int("total"), KindOf(e.Str("type")))).ToList();
@@ -196,7 +196,7 @@ public sealed class ZerochanClient : SiteClient
     public override async Task<string?> TestAsync(CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(Me.User)) return "Not set up: add your Zerochan user name.";
-        try { await SearchAsync("Xenogears", null, ct); return null; }
+        try { await SearchAsync("Xenogears", null, ct).ConfigureAwait(false); return null; }
         catch (SiteException e) { return e.Message; }
     }
 
@@ -209,7 +209,7 @@ public sealed class ZerochanClient : SiteClient
     public override async Task<string?> SignInWebAsync(string user, string password, CancellationToken ct)
     {
         var (status, _, cookies) = await Net.WebAsync($"{Base}/login",
-            new Dictionary<string, string> { ["ref"] = "/", ["name"] = user, ["password"] = password, ["login"] = "Login" }, null, Agent, ct);
+            new Dictionary<string, string> { ["ref"] = "/", ["name"] = user, ["password"] = password, ["login"] = "Login" }, null, Agent, ct).ConfigureAwait(false);
         string? id = cookies["z_id"]?.Value, hash = cookies["z_hash"]?.Value;
         if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(hash))
             return status is 200 or 302 ? "Zerochan didn't sign you in: check the user name and password." : $"Zerochan answered {status}.";
@@ -222,8 +222,8 @@ public sealed class ZerochanClient : SiteClient
     private async Task<bool> ToggleFavAsync(long id, CancellationToken ct)
     {
         if (!CanFavourite) throw new SiteException(Site, "Sign in to Zerochan's website in Settings → Accounts to change favourites there.", needsSignIn: true);
-        await Net.Gates[Site].WaitAsync(ct);
-        var (status, body, _) = await Net.WebAsync($"{Base}/fav", new Dictionary<string, string> { ["id"] = id.ToString(), ["ajax"] = "1", ["inline"] = "1" }, Me.Cookie, Agent, ct);
+        await Net.Gates[Site].WaitAsync(ct).ConfigureAwait(false);
+        var (status, body, _) = await Net.WebAsync($"{Base}/fav", new Dictionary<string, string> { ["id"] = id.ToString(), ["ajax"] = "1", ["inline"] = "1" }, Me.Cookie, Agent, ct).ConfigureAwait(false);
         if (status is 401 or 403 || body.Contains("name=\"password\"") || body.Contains("/register")) throw new SiteException(Site, "Zerochan says you're not signed in: sign in again in Settings → Accounts.", needsSignIn: true);
         if (status is < 200 or >= 400) throw new SiteException(Site, $"Zerochan didn't change the favourite ({status}).", rateLimited: status == 429);
         return body.Trim() == "1";
@@ -232,11 +232,11 @@ public sealed class ZerochanClient : SiteClient
     public override async Task FavouriteAsync(long id, CancellationToken ct)
     {
         // already a favourite: the button took it away, so press it again
-        if (!await ToggleFavAsync(id, ct)) await ToggleFavAsync(id, ct);
+        if (!await ToggleFavAsync(id, ct).ConfigureAwait(false)) await ToggleFavAsync(id, ct).ConfigureAwait(false);
     }
 
     public override async Task UnfavouriteAsync(long id, CancellationToken ct)
     {
-        if (await ToggleFavAsync(id, ct)) await ToggleFavAsync(id, ct);
+        if (await ToggleFavAsync(id, ct).ConfigureAwait(false)) await ToggleFavAsync(id, ct).ConfigureAwait(false);
     }
 }

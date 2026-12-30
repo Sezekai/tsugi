@@ -67,12 +67,12 @@ public sealed class LiveFeed
     /// <summary>Starts every site (first page each, side by side).</summary>
     public async Task StartAsync(CancellationToken ct)
     {
-        await Task.WhenAll(_streams.Select(s => LoadAsync(s, ct)));
+        await Task.WhenAll(_streams.Select(s => LoadAsync(s, ct))).ConfigureAwait(false);
         _ = Task.Run(async () =>
         {
             foreach (var s in _streams)
             {
-                try { s.Status.Total = await _sites[s.Site].CountAsync(s.Query, ct); Changed?.Invoke(); } catch { }
+                try { s.Status.Total = await _sites[s.Site].CountAsync(s.Query, ct).ConfigureAwait(false); Changed?.Invoke(); } catch { }
             }
         }, ct);
     }
@@ -83,7 +83,7 @@ public sealed class LiveFeed
         var open = _streams.Where(s => !s.Status.Done && s.Status.Error is null).ToList();
         if (open.Count == 0) return false;
         var next = open.OrderByDescending(s => s.Oldest).First();
-        await LoadAsync(next, ct);
+        await LoadAsync(next, ct).ConfigureAwait(false);
         return true;
     }
 
@@ -91,7 +91,7 @@ public sealed class LiveFeed
     public async Task FillAsync(int want, CancellationToken ct)
     {
         while (Ready().Count < want && !AllDone && !ct.IsCancellationRequested)
-            if (!await MoreAsync(ct)) break;
+            if (!await MoreAsync(ct).ConfigureAwait(false)) break;
     }
 
     /// <summary>Loads everything (for "add all N results to a queue"), reporting how many are loaded.</summary>
@@ -100,7 +100,7 @@ public sealed class LiveFeed
         while (!AllDone)
         {
             ct.ThrowIfCancellationRequested();
-            await Task.WhenAll(_streams.Where(s => !s.Status.Done && s.Status.Error is null).Select(s => LoadAsync(s, ct)));
+            await Task.WhenAll(_streams.Where(s => !s.Status.Done && s.Status.Error is null).Select(s => LoadAsync(s, ct))).ConfigureAwait(false);
             progress(_streams.Sum(s => s.Posts.Count));
         }
     }
@@ -111,7 +111,7 @@ public sealed class LiveFeed
         s.Status.Loading = true; Changed?.Invoke();
         try
         {
-            var page = await _sites[s.Site].SearchAsync(s.Query, s.Started ? s.Cursor : null, ct);
+            var page = await _sites[s.Site].SearchAsync(s.Query, s.Started ? s.Cursor : null, ct).ConfigureAwait(false);
             s.Started = true;
             if (KeepOrder)
             {

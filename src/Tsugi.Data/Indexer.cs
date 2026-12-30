@@ -81,7 +81,7 @@ public sealed class Indexer
         }
         _ = Task.Run(async () =>
         {
-            try { await Run(next.search, next.full); }
+            try { await Run(next.search, next.full).ConfigureAwait(false); }
             catch (Exception e) { AppLog.Error($"Indexing {Current?.Name ?? "a saved tag"} stopped: {e.Message} (the others carry on)."); AppLog.Crash(e, "indexing"); }
             finally
             {
@@ -117,7 +117,7 @@ public sealed class Indexer
             int? n = st?.Total;
             if (n is null || full || st is null || !st.Complete)
             {
-                try { n = await _sites[site].CountAsync(q, ct); } catch (OperationCanceledException) { throw; } catch { n = null; }
+                try { n = await _sites[site].CountAsync(q, ct).ConfigureAwait(false); } catch (OperationCanceledException) { throw; } catch { n = null; }
             }
             if (n is int c && c > LiveOnlyAbove && !search.LiveOnly)
             {
@@ -142,8 +142,8 @@ public sealed class Indexer
                 states.TryGetValue((site, q), out var st);
                 try
                 {
-                    if (st is null || !st.Complete || full) await IndexAll(search, site, q, st, full, job, ct);
-                    else await IndexNew(search, site, q, st, job, ct);
+                    if (st is null || !st.Complete || full) await IndexAll(search, site, q, st, full, job, ct).ConfigureAwait(false);
+                    else await IndexNew(search, site, q, st, job, ct).ConfigureAwait(false);
                 }
                 catch (SiteException e)
                 {
@@ -170,7 +170,7 @@ public sealed class Indexer
         {
             ct.ThrowIfCancellationRequested();
             job.Progress.Current = $"{Sites.Name(site)} · {q}";
-            var page = await client.SearchAsync(q, cursor, ct);
+            var page = await client.SearchAsync(q, cursor, ct).ConfigureAwait(false);
             if (page.Total is int t) total = t;
             if (page.Posts.Count > 0)
             {
@@ -197,7 +197,7 @@ public sealed class Indexer
         {
             ct.ThrowIfCancellationRequested();
             job.Progress.Current = $"{Sites.Name(site)} · {q} · new posts";
-            var page = await client.SearchAsync(q, cursor, ct);
+            var page = await client.SearchAsync(q, cursor, ct).ConfigureAwait(false);
             var fresh = page.Posts.Where(p => p.Id > st.Newest).ToList();
             if (fresh.Count > 0)
             {

@@ -20,10 +20,10 @@ public sealed class TagMatcher
     {
         string canon = TagText.Canonical(tag);
         var client = _sites[to];
-        if (from == to) return new SiteMatch(to, tag, await SafeCount(client, tag, ct), "as typed");
+        if (from == to) return new SiteMatch(to, tag, await SafeCount(client, tag, ct).ConfigureAwait(false), "as typed");
 
         string same = TagText.ForSite(tag, to);
-        int? n = await SafeCount(client, same, ct);
+        int? n = await SafeCount(client, same, ct).ConfigureAwait(false);
         if (n is > 0 || (n is null && to != Site.Zerochan)) return new SiteMatch(to, same, n, "same tag");
 
         // the site's own suggestions: an exact match in another spelling, or the closest name
@@ -42,7 +42,7 @@ public sealed class TagMatcher
             var hits = new List<TagHit>();
             foreach (var q in Prompts(name))
             {
-                try { hits.AddRange(await client.SuggestAsync(q, ct)); } catch (OperationCanceledException) { throw; } catch { }
+                try { hits.AddRange(await client.SuggestAsync(q, ct).ConfigureAwait(false)); } catch (OperationCanceledException) { throw; } catch { }
                 var found = Best(hits, name);
                 if (found is not null)
                     return new SiteMatch(to, found.Name, found.Count, name.Equals(tag, StringComparison.OrdinalIgnoreCase) ? "the site's spelling" : $"from the artist's other name \"{name}\"");
@@ -85,10 +85,10 @@ public sealed class TagMatcher
     {
         try
         {
-            int? n = await c.CountAsync(q, ct);
+            int? n = await c.CountAsync(q, ct).ConfigureAwait(false);
             if (n is null && c.Site == Site.Zerochan)
             {
-                var page = await c.SearchAsync(q, null, ct);
+                var page = await c.SearchAsync(q, null, ct).ConfigureAwait(false);
                 return page.Posts.Count;          // Zerochan can't count; a page tells us whether there are any
             }
             return n;
@@ -104,18 +104,18 @@ public sealed class TagMatcher
         var words = TagText.SplitQuery(query, from);
         foreach (var site in Sites.All)
         {
-            if (words.Count == 1) { res[site] = await MatchAsync(words[0], from, site, ct); continue; }
+            if (words.Count == 1) { res[site] = await MatchAsync(words[0], from, site, ct).ConfigureAwait(false); continue; }
             // several tags: each is matched, then joined in the site's own way
             var parts = new List<string>(); string how = "same tags"; int? count = null;
             foreach (var w in words)
             {
                 if (w.StartsWith('-') || TagText.IsMeta(w)) { if (!Sites.TitleCaseTags(site)) parts.Add(w); continue; }
-                var m = await MatchAsync(w, from, site, ct);
+                var m = await MatchAsync(w, from, site, ct).ConfigureAwait(false);
                 parts.Add(m.Query);
                 if (m.How.StartsWith("no match")) how = m.How;
             }
             string q = TagText.JoinQuery(parts, site);
-            try { count = await _sites[site].CountAsync(q, ct); } catch { }
+            try { count = await _sites[site].CountAsync(q, ct).ConfigureAwait(false); } catch { }
             res[site] = new SiteMatch(site, q, count, how);
         }
         return res;

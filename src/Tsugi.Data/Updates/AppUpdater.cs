@@ -3,8 +3,8 @@
 // Copy this file into the app unchanged; everything app-specific goes in UpdateConfig. No packages needed.
 //
 //   var upd = new AppUpdater(new UpdateConfig("Ginkgo", "Sezekai/ginkgo", AppVersion.Current, s => Log.Info(s)));
-//   var r = await upd.CheckAsync();                                   // in a background job
-//   if (r.Newer) await upd.DownloadAsync(r, (done, total) => job.Report(done, total), job.Token);
+//   var r = await upd.CheckAsync().ConfigureAwait(false);                                   // in a background job
+//   if (r.Newer) await upd.DownloadAsync(r, (done, total) => job.Report(done, total), job.Token).ConfigureAwait(false);
 //   upd.Install(restart: true); Application.Current.Shutdown();       // quit normally, straight away
 //   var last = upd.FinishOnStart();                                    // a minute after start-up
 //
@@ -94,10 +94,10 @@ public sealed class AppUpdater(UpdateConfig cfg)
         req.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(25));
-        using var res = await Http.SendAsync(req, cts.Token);
+        using var res = await Http.SendAsync(req, cts.Token).ConfigureAwait(false);
         if ((int)res.StatusCode is 403 or 429) throw new UpdateException("GitHub says to wait a while before asking again.");
         res.EnsureSuccessStatusCode();
-        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(cts.Token));
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false));
         var r = doc.RootElement;
         static string S(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
         JsonElement? asset = null;
@@ -132,10 +132,10 @@ public sealed class AppUpdater(UpdateConfig cfg)
             using (var req = new HttpRequestMessage(HttpMethod.Get, r.Url))
             {
                 req.Headers.UserAgent.Add(new ProductInfoHeaderValue(cfg.AppName.Replace(" ", ""), cfg.Current));
-                using var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                using var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
                 res.EnsureSuccessStatusCode();
                 if (Total <= 0) Total = res.Content.Headers.ContentLength ?? 0;
-                await using var src = await res.Content.ReadAsStreamAsync(ct);
+                await using var src = await res.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
                 await using var dst = File.Create(file + ".part");
                 var buf = new byte[1 << 20];
                 var last = DateTime.MinValue;
@@ -144,10 +144,10 @@ public sealed class AppUpdater(UpdateConfig cfg)
                     using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     stall.CancelAfter(TimeSpan.FromSeconds(30)); // nothing for 30 s: stop with an error
                     int n;
-                    try { n = await src.ReadAsync(buf, stall.Token); }
+                    try { n = await src.ReadAsync(buf, stall.Token).ConfigureAwait(false); }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new UpdateException("nothing has arrived for 30 seconds"); }
                     if (n == 0) break;
-                    await dst.WriteAsync(buf.AsMemory(0, n), ct);
+                    await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
                     Received += n;
                     if ((DateTime.UtcNow - last).TotalMilliseconds >= 200)
                     {
@@ -168,7 +168,7 @@ public sealed class AppUpdater(UpdateConfig cfg)
             if (r.Sha256 != null)
             {
                 await using var f = File.OpenRead(file);
-                if (Convert.ToHexString(await SHA256.HashDataAsync(f, ct)).ToLowerInvariant() != r.Sha256)
+                if (Convert.ToHexString(await SHA256.HashDataAsync(f, ct).ConfigureAwait(false)).ToLowerInvariant() != r.Sha256)
                     throw new UpdateException("the download doesn't match GitHub's fingerprint for it (it was damaged on the way)");
             }
             Unpack(file, r.Version);

@@ -31,11 +31,11 @@ public sealed class RateGate
 
     public async Task WaitAsync(CancellationToken ct)
     {
-        await _lock.WaitAsync(ct);
+        await _lock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var now = DateTime.UtcNow;
-            if (_next > now) await Task.Delay(_next - now, ct);
+            if (_next > now) await Task.Delay(_next - now, ct).ConfigureAwait(false);
             _next = DateTime.UtcNow + Interval;
         }
         finally { _lock.Release(); }
@@ -72,8 +72,8 @@ public static class Net
         req.Headers.UserAgent.ParseAdd(agent);
         if (cookie is not null) req.Headers.TryAddWithoutValidation("Cookie", cookie);
         if (form is not null) req.Content = new FormUrlEncodedContent(form);
-        using var resp = await c.SendAsync(req, ct);
-        string body = await resp.Content.ReadAsStringAsync(ct);
+        using var resp = await c.SendAsync(req, ct).ConfigureAwait(false);
+        string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         return ((int)resp.StatusCode, body, jar.GetCookies(new Uri(url)));
     }
 
@@ -110,11 +110,11 @@ public static class Net
         req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 65535);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(20));
-        using var resp = await Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        using var resp = await Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode) return (0, 0);
-        await using var st = await resp.Content.ReadAsStreamAsync(cts.Token);
+        await using var st = await resp.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
         var buf = new byte[65536]; int n = 0, r;
-        while (n < buf.Length && (r = await st.ReadAsync(buf.AsMemory(n), cts.Token)) > 0) n += r;
+        while (n < buf.Length && (r = await st.ReadAsync(buf.AsMemory(n), cts.Token).ConfigureAwait(false)) > 0) n += r;
         return SizeOf(buf.AsSpan(0, n));
     }
 
@@ -152,7 +152,7 @@ public static class Net
         Exception? last = null;
         for (int attempt = 1; attempt <= tries; attempt++)
         {
-            await Gates[site].WaitAsync(ct);
+            await Gates[site].WaitAsync(ct).ConfigureAwait(false);
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             req.Headers.UserAgent.ParseAdd(userAgent ?? UserAgent());
             req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -161,7 +161,7 @@ public static class Net
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(TimeSpan.FromSeconds(45));
-                using var resp = await Client.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token);
+                using var resp = await Client.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token).ConfigureAwait(false);
                 int code = (int)resp.StatusCode;
                 if (code == 429 || code == 503)
                 {
@@ -176,19 +176,19 @@ public static class Net
                 if (code >= 500 && site == Site.Zerochan)
                 {
                     // Zerochan often answers a good list with status 500; keep it when the body is the JSON asked for
-                    string body = await resp.Content.ReadAsStringAsync(ct);
+                    string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                     if (body.TrimStart().StartsWith("{")) return body;
                 }
-                if (code >= 500) { last = new SiteException(site, $"{Sites.Name(site)} had a problem ({code})."); await Task.Delay(1500 * attempt, ct); continue; }
+                if (code >= 500) { last = new SiteException(site, $"{Sites.Name(site)} had a problem ({code})."); await Task.Delay(1500 * attempt, ct).ConfigureAwait(false); continue; }
                 resp.EnsureSuccessStatusCode();
-                return await resp.Content.ReadAsStringAsync(ct);
+                return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             }
             catch (SiteException) { throw; }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception e)
             {
                 last = e;
-                await Task.Delay(1000 * attempt, ct);
+                await Task.Delay(1000 * attempt, ct).ConfigureAwait(false);
             }
         }
         throw last as SiteException ?? new SiteException(site, $"{Sites.Name(site)} couldn't be reached: {last?.Message}", inner: last);
@@ -196,7 +196,7 @@ public static class Net
 
     public static async Task<JsonDocument> GetJsonAsync(Site site, string url, CancellationToken ct, string? userAgent = null, Action<HttpRequestMessage>? configure = null)
     {
-        string text = await GetTextAsync(site, url, ct, userAgent, configure);
+        string text = await GetTextAsync(site, url, ct, userAgent, configure).ConfigureAwait(false);
         try { return ParseLenient(text); }
         catch (Exception e) { throw new SiteException(site, $"{Sites.Name(site)} sent something Tsugi couldn't read ({e.Message}).", inner: e); }
     }

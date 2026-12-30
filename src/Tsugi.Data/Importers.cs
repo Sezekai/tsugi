@@ -165,7 +165,7 @@ public static class Importers
     public static async Task<ImportResult> DanbooruSaved(SiteClients sites, CancellationToken ct)
     {
         var res = new ImportResult();
-        foreach (var r in await sites[Site.Danbooru].SavedSearchesAsync(ct))
+        foreach (var r in await sites[Site.Danbooru].SavedSearchesAsync(ct).ConfigureAwait(false))
         {
             var s = SearchText.Parse(r.Query, Site.Danbooru);
             s.Source = "Danbooru saved search";

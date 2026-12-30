@@ -116,9 +116,11 @@ public partial class MainWindow : Window
         {
             _startCheck = true;
             _startNew = 0;
-            _indexer.CheckAll(_searches, TimeSpan.FromDays(Math.Max(1, _settings.FullRefreshDays)), TimeSpan.FromHours(Math.Max(1, _settings.CheckEveryHours)));
+            var all = _searches.ToList();
+            var full = TimeSpan.FromDays(Math.Max(1, _settings.FullRefreshDays)); var every = TimeSpan.FromHours(Math.Max(1, _settings.CheckEveryHours));
+            _ = Task.Run(() => _indexer.CheckAll(all, full, every));
         }
-        if (_db.OwnedDirs().Count > 0) _ownedScan.Start();
+        _ = Task.Run(() => _db.OwnedDirs().Count).ContinueWith(t => { if (t.Result > 0) _ownedScan.Start(); }, TaskScheduler.FromCurrentSynchronizationContext());
         if (_settings.AutoBackup)
             _ = Task.Run(async () =>
             {

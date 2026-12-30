@@ -38,7 +38,7 @@ public sealed class PreviewCache
     private async Task<string?> FetchAsync(Post p, string f, CancellationToken ct)
     {
         var gate = _perSite[p.Site];
-        await gate.WaitAsync(ct);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             if (File.Exists(f)) return f;
@@ -47,12 +47,12 @@ public sealed class PreviewCache
             req.Headers.Referrer = new Uri(Sites.Home(p.Site) + "/");
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(30));
-            using var resp = await Net.Client.SendAsync(req, cts.Token);
+            using var resp = await Net.Client.SendAsync(req, cts.Token).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return null;
-            var bytes = await resp.Content.ReadAsByteArrayAsync(cts.Token);
+            var bytes = await resp.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
             Directory.CreateDirectory(Path.GetDirectoryName(f)!);
             string tmp = f + ".tmp";
-            await File.WriteAllBytesAsync(tmp, bytes, cts.Token);
+            await File.WriteAllBytesAsync(tmp, bytes, cts.Token).ConfigureAwait(false);
             File.Move(tmp, f, overwrite: true);
             return f;
         }
