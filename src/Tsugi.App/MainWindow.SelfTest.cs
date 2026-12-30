@@ -70,7 +70,7 @@ public partial class MainWindow
             if (_vStripHost?.Visibility != Visibility.Visible) AppLog.Error("Self-test: the parent/child strip didn't show.");
             if (VEntry is { } ve0)
             {
-                string qText = (_vQueueBtn?.Content as StackPanel)?.Children.OfType<TextBlock>().LastOrDefault()?.Text ?? "";
+                string qText = (_vQueueBtn?.Content as System.Windows.Controls.StackPanel)?.Children.OfType<System.Windows.Controls.TextBlock>().LastOrDefault()?.Text ?? "";
                 if (_marks.InQueue(ve0) != (qText == "In queue")) AppLog.Error($"Self-test: the viewer's queue button says \"{qText}\" for a picture that is{(_marks.InQueue(ve0) ? "" : "n't")} queued.");
             }
             ToggleViewerPanel(); await Task.Delay(500); Shot("09-viewer-no-panel"); ToggleViewerPanel();
