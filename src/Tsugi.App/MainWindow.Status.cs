@@ -143,19 +143,65 @@ public partial class MainWindow
 
     // ---- the log drawer ----
 
+    // The log drawer: a list that lays out only the lines on screen. New lines arrive in batches (a few times a second), and
+    // it only follows the end while you're at the end, so reading further up isn't pulled away.
+    private readonly System.Collections.ObjectModel.ObservableCollection<AppLog.Line> _logLines = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<AppLog.Line> _logPending = new();
+    private DispatcherTimer? _logTimer;
+    private const int LogShown = 5000;
+    private volatile bool _logOpen;
+
     private void ToggleLog() { if (LogDrawer.Visibility == Visibility.Visible) HideLog(); else ShowLog(); }
     private void ShowLog()
     {
         if (LogDrawer.Visibility == Visibility.Visible) return;
-        LogBox.Text = string.Join(Environment.NewLine, AppLog.All.Select(l => l.ToString()));
+        if (LogList.ItemsSource is null)
+        {
+            LogList.ItemsSource = _logLines;
+            LogList.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, (_, _) => CopyLogLines(), (_, e) => e.CanExecute = LogList.SelectedItems.Count > 0));
+        }
+        while (_logPending.TryDequeue(out _)) { }
+        _logOpen = true;
+        _logLines.Clear();
+        foreach (var l in AppLog.All.TakeLast(LogShown)) _logLines.Add(l);
         LogDrawer.Visibility = Visibility.Visible;
-        LogBox.ScrollToEnd();
+        _logTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(300), DispatcherPriority.Background, (_, _) => FlushLog(), Dispatcher);
+        _logTimer.Start();
+        LogToEnd();
     }
-    private void HideLog() { LogDrawer.Visibility = Visibility.Collapsed; View.Focus(); }
-    private void AppendLog(AppLog.Line line) { LogBox.AppendText((LogBox.Text.Length > 0 ? Environment.NewLine : "") + line); LogBox.ScrollToEnd(); }
+    private void HideLog() { _logOpen = false; LogDrawer.Visibility = Visibility.Collapsed; _logTimer?.Stop(); _logLines.Clear(); while (_logPending.TryDequeue(out _)) { } View.Focus(); }
+    /// <summary>Called from any thread for each new log line: only queued (the drawer picks them up a few times a second).</summary>
+    private void QueueLogLine(AppLog.Line line) { if (_logOpen) _logPending.Enqueue(line); }
+    private void FlushLog()
+    {
+        if (_logPending.IsEmpty) return;
+        var sv = LogScroller;
+        bool atEnd = sv is null || sv.VerticalOffset >= sv.ScrollableHeight - 1;
+        var recent = _logLines.Skip(Math.Max(0, _logLines.Count - 200)).ToHashSet();
+        while (_logPending.TryDequeue(out var l)) if (!recent.Contains(l)) _logLines.Add(l);
+        while (_logLines.Count > LogShown) _logLines.RemoveAt(0);
+        if (atEnd) LogToEnd();
+    }
+    private ScrollViewer? LogScroller => LogList.Template?.FindName("ScrollViewer", LogList) as ScrollViewer ?? FindChild<ScrollViewer>(LogList);
+    private static T? FindChild<T>(DependencyObject d) where T : DependencyObject
+    {
+        for (int i = 0, n = VisualTreeHelper.GetChildrenCount(d); i < n; i++)
+        {
+            var c = VisualTreeHelper.GetChild(d, i);
+            if (c is T t) return t;
+            if (FindChild<T>(c) is { } found) return found;
+        }
+        return null;
+    }
+    private void LogToEnd() { if (_logLines.Count > 0) Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { if (_logLines.Count > 0) LogList.ScrollIntoView(_logLines[^1]); }); }
+    private void CopyLogLines()
+    {
+        var picked = LogList.SelectedItems.Cast<AppLog.Line>().OrderBy(l => _logLines.IndexOf(l)).Select(l => l.ToString());
+        try { Clipboard.SetText(string.Join(Environment.NewLine, picked)); } catch { }
+    }
     private void OnLogButton(object s, RoutedEventArgs e) => ToggleLog();
-    private void OnLogClear(object s, RoutedEventArgs e) { AppLog.Clear(); LogBox.Clear(); }
-    private void OnLogCopy(object s, RoutedEventArgs e) { try { Clipboard.SetText(LogBox.Text); Toast("The log is on the clipboard."); } catch { } }
+    private void OnLogClear(object s, RoutedEventArgs e) { AppLog.Clear(); _logLines.Clear(); while (_logPending.TryDequeue(out _)) { } }
+    private void OnLogCopy(object s, RoutedEventArgs e) { try { Clipboard.SetText(string.Join(Environment.NewLine, AppLog.All.Select(l => l.ToString()))); Toast("The log is on the clipboard."); } catch { } }
     private void OnLogsFolder(object s, RoutedEventArgs e) { Directory.CreateDirectory(AppPaths.Logs); OpenPath(AppPaths.Logs); }
 
     private static void OpenPath(string p) { try { Process.Start(new ProcessStartInfo(p) { UseShellExecute = true }); } catch { } }

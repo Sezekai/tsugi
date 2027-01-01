@@ -10,7 +10,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>Tsugi</AssemblyName>
     <RootNamespace>Tsugi.App</RootNamespace>
-    <Version>1.3.2</Version>
+    <Version>1.3.3</Version>
     <ApplicationIcon>Assets\tsugi.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
@@ -23,7 +23,16 @@
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.21" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <PackageReference Include="SkiaSharp" Version="2.88.8" />
+    <!-- records what the window's thread is doing during a slow spell (see Profiler.cs) -->
+    <PackageReference Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.553101" />
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.1.18" />
   </ItemGroup>
+  <!-- TraceEvent brings Windows kernel-tracing and symbol-reading helpers (7 MB) that reading the runtime's own samples doesn't use -->
+  <Target Name="DropTraceEventNative" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <None Remove="@(None)" Condition="'%(Filename)' == 'KernelTraceControl' Or '%(Filename)' == 'KernelTraceControl.Win61' Or '%(Filename)' == 'msdia140'" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <ProjectReference Include="..\Tsugi.Core\Tsugi.Core.csproj" />
     <ProjectReference Include="..\Tsugi.Data\Tsugi.Data.csproj" />

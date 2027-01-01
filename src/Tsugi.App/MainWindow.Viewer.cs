@@ -456,8 +456,19 @@ public partial class MainWindow
             Site = p.Site, Id = p.Id, FileUrl = url, Ext = ext, Md5 = kind == "o" && url == p.FileUrl ? p.Md5 : "", FileSize = kind == "o" && url == p.FileUrl ? p.FileSize : 0,
         };
         await _downloader.DownloadFileAsync(tmp, path, null, ct);
-        TrimViewerCache();
+        TrimViewerCacheSoon();
         return path;
+    }
+
+    // keeping Cache\viewer under 1 GB means listing every file in it (slow on a big folder on a hard drive): done in the
+    // background, at most once a minute
+    private long _viewerTrimmedAt = long.MinValue;
+    private void TrimViewerCacheSoon()
+    {
+        long now = Environment.TickCount64;
+        if (now - _viewerTrimmedAt < 60000) return;
+        _viewerTrimmedAt = now;
+        _ = Task.Run(TrimViewerCache);
     }
 
     private void TrimViewerCache()

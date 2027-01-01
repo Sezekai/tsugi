@@ -254,8 +254,41 @@
                             <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Open logs folder" Click="OnLogsFolder"/>
                             <TextBlock Text="Log" FontFamily="{DynamicResource HeadFont}" FontSize="16" VerticalAlignment="Center"/>
                         </DockPanel>
-                        <TextBox x:Name="LogBox" IsReadOnly="True" Height="Auto" VerticalContentAlignment="Top" FontFamily="{DynamicResource MonoFont}" FontSize="12"
-                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" TextWrapping="Wrap" Padding="6,4"/>
+                        <!-- only the lines on screen are laid out (a text box holding the whole log re-laid it all out on every new line) -->
+                        <ListBox x:Name="LogList" SelectionMode="Extended" Background="Transparent" BorderThickness="0" Padding="2,2"
+                                 FontFamily="{DynamicResource MonoFont}" FontSize="12" Foreground="{DynamicResource Text}"
+                                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Item"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Visible"
+                                 ToolTip="Select lines and press Ctrl+C to copy them (Copy copies the whole log)">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Padding" Value="4,1"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="Bd" Background="Transparent" Padding="{TemplateBinding Padding}" CornerRadius="3">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Raised}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock x:Name="T" Text="{Binding}" TextWrapping="Wrap"/>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Level}" Value="Warn"><Setter TargetName="T" Property="Foreground" Value="{DynamicResource Warn}"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding Level}" Value="Error"><Setter TargetName="T" Property="Foreground" Value="{DynamicResource Danger}"/></DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                     </DockPanel>
                 </Border>
 

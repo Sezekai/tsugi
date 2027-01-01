@@ -124,6 +124,17 @@ public partial class MainWindow
         await Timed("Switch back", () => SwitchTab(_tabs[0]), 250);
         await Timed("Back", GoBack, 250);
         await Timed("Forward", GoForward, 250);
+        // the log drawer open on a long log: new lines mustn't lay the whole log out again (a text box holding it all took
+        // about a second per line late in a long session, and the slow-moment lines then kept it going)
+        ShowLog();
+        string filler = string.Concat(Enumerable.Repeat("Slow: System.Windows.Media.MediaContext.RenderMessageHandler · screen Browse, view search \"x\", 10 tiles, viewer open · ", 3));
+        for (int i = 0; i < 3000; i++) _logLines.Add(new AppLog.Line(DateTime.Now, i % 5 == 0 ? AppLog.Level.Warn : AppLog.Level.Info, $"{i:N0}  {filler}"));
+        LogToEnd(); await Task.Delay(800);
+        await Timed("Log open with 3,000 long lines: 50 more arrive", () => { for (int i = 0; i < 50; i++) QueueLogLine(new AppLog.Line(DateTime.Now, AppLog.Level.Warn, "new " + filler)); FlushLog(); }, 120);
+        await Timed("Log open: jump to the top", () => LogList.ScrollIntoView(_logLines[0]), 150);
+        await Timed("Log open: jump to the end", LogToEnd, 150);
+        Shot("28-log");
+        await Timed("Close the log", HideLog, 120);
         foreach (var screen in new[] { "Queues", "History", "Manage", "Settings", "Look", "Import", "Browse" })
         {
             await Timed("Screen: " + screen, () => ShowScreen(screen), 300);

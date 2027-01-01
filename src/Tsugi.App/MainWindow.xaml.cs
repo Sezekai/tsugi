@@ -90,7 +90,8 @@ public partial class MainWindow : Window
             Count(this);
             return $"screen {_screen}, view {_current?.Kind} \"{_current?.Title}\", {View.Items.Count:N0} tiles, viewer {(ViewerOpen ? "open" : "closed")}, {_searches.Count} saved tags, {_categories.Count} collections, {visuals:N0} things on screen, {Application.Current.Windows.Count} windows, memory {GC.GetTotalMemory(false) / 1048576:N0} MB";
         };
-        AppLog.Added += line => Dispatcher.BeginInvoke(() => { if (LogDrawer.Visibility == Visibility.Visible) AppendLog(line); if (line.Level == AppLog.Level.Error) ShowLog(); });
+        // new lines only queue for the drawer (no work on the window's thread per line); an error opens it
+        AppLog.Added += line => { QueueLogLine(line); if (line.Level == AppLog.Level.Error) Dispatcher.BeginInvoke(ShowLog); };
 
         RestoreWindow();
         _statusTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => UpdateStatus(), Dispatcher);

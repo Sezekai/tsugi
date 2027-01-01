@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
@@ -144,6 +145,18 @@ public partial class MainWindow
             await Task.Delay(1200); Shot("16-small-window");
             WindowState = WindowState.Maximized; await Task.Delay(800);
             await RunPerf();
+
+            // recording a slow spell names the code the window's thread was in
+            var rec = Watchdog.Record(TimeSpan.FromSeconds(4), "the self-test");
+            await Task.Delay(700);
+            await Dispatcher.InvokeAsync(() => SelfTestBusyWork(2500));
+            var res = await rec;
+            if (res is null) AppLog.Error("Self-test: recording the window's thread failed (see the line above).");
+            else
+            {
+                if (App.ShotsDir is { } pdir) { Directory.CreateDirectory(pdir); File.WriteAllText(Path.Combine(pdir, "profile.txt"), res.Summary + "\n\n" + res.Report); }
+                if (!res.Report.Contains("SelfTestBusyWork")) AppLog.Error("Self-test: the recording didn't name the busy method: " + res.Summary);
+            }
         }
         catch (Exception e)
         {
@@ -154,6 +167,15 @@ public partial class MainWindow
         if (AppLog.All.Any(l => l.Level == AppLog.Level.Error) && code == 0) code = 3;
         AppLog.Info($"Self-test finished with code {code}.");
         return code;
+    }
+
+    /// <summary>Keeps the window's thread busy (for the recording check).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void SelfTestBusyWork(int ms)
+    {
+        var sw = Stopwatch.StartNew(); double x = 0;
+        while (sw.ElapsedMilliseconds < ms) for (int i = 0; i < 2000; i++) x += Math.Sqrt(i + x % 7) * 1e-12;
+        if (x < 0) AppLog.Info("");
     }
 
     /// <summary>Made-up saved tags, posts on several sites (some the same picture), a category and a queue.</summary>
